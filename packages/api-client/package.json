@@ -1,0 +1,22 @@
+{
+  "name": "@chase/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "openapi-typescript ./openapi.json --output ./src/schema.ts --root-types --enum",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "echo \"no tests in @chase/api-client\" && exit 0"
+  },
+  "devDependencies": {
+    "@chase/tsconfig": "workspace:*",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,123 @@
+# Chase — local infrastructure.
+#
+# Images are pinned to an EXACT tag, not a floating major (docs/ENVIRONMENT.md §13):
+# a `postgres:18` that silently advances a minor between a laptop and CI is a class
+# of "works locally" bug that costs more to diagnose than the pin costs to maintain.
+#
+# The web app runs on the host by default (faster HMR); `--profile full` runs it here.
+
+name: chase
+
+services:
+  postgres:
+    image: postgres:18.6
+    container_name: chase-postgres
+    environment:
+      POSTGRES_USER: chase          # owner / migration role — bypasses RLS as table owner
+      POSTGRES_PASSWORD: chase
+      POSTGRES_DB: chase
+    ports:
+      - "5432:5432"
+    volumes:
+      # PostgreSQL 18+ ONLY. The mount point moved up one level: 18 stores data
+      # in a major-version-specific subdirectory (`/var/lib/postgresql/18/docker`)
+      # so that `pg_upgrade --link` does not have to cross a mount boundary.
+      # Mounting the old `/var/lib/postgresql/data` path makes the image refuse
+      # to start with "there appears to be PostgreSQL data in ... (unused
+      # mount/volume)" -- verified on postgres:18.6, 2026-08-24.
+      # Every pre-18 compose snippet on the internet shows the old path.
+      - postgres-data:/var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chase -d chase"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8
+    container_name: chase-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: chase-api
+    env_file: [.env]
+    environment: &backend-env
+      DATABASE_URL: postgresql+asyncpg://chase_app:chase_app@postgres:5432/chase
+      DATABASE_URL_SYNC: postgresql+psycopg://chase_app:chase_app@postgres:5432/chase
+      DATABASE_URL_MIGRATE: postgresql+psycopg://chase:chase@postgres:5432/chase
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+    command: ["uvicorn", "chase.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./apps/api/src:/app/src
+      - ./apps/api/alembic:/app/alembic
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/health')\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: chase-worker
+    env_file: [.env]
+    environment: *backend-env
+    # Sync SQLAlchemy (psycopg) only — ARCHITECTURE §3.3. Prefork, never async.
+    command: ["celery", "-A", "chase.workers.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    volumes:
+      - ./apps/api/src:/app/src
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+
+  beat:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: chase-beat
+    env_file: [.env]
+    environment: *backend-env
+    command: ["celery", "-A", "chase.workers.celery_app:celery_app", "beat", "--loglevel=INFO"]
+    volumes:
+      - ./apps/api/src:/app/src
+    depends_on:
+      redis: {condition: service_healthy}
+
+  web:
+    profiles: ["full"]
+    image: node:24-alpine
+    container_name: chase-web
+    working_dir: /repo/apps/web
+    env_file: [.env]
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+    command: ["sh", "-c", "corepack enable && pnpm install --frozen-lockfile && pnpm dev"]
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./:/repo
+
+volumes:
+  postgres-data:
+  redis-data:

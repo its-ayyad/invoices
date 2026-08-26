@@ -1,0 +1,186 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pins live in docs/IMPLEMENTATION_PLAN.md with the constraint that decided
+  # each one. Node is 24 LTS (26 is Current, not LTS); Python is 3.13 because
+  # Celery 5.6.3 does not declare 3.14.
+  NODE_VERSION: "24"
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  backend:
+    name: backend (ruff · mypy · alembic · pytest)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        # Exact tag, not a floating major: a minor that advances between a
+        # laptop and CI is the "works locally" bug class this pin removes.
+        image: postgres:18.6
+        env:
+          POSTGRES_USER: chase
+          POSTGRES_PASSWORD: chase
+          POSTGRES_DB: chase
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U chase -d chase"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+
+    defaults:
+      run:
+        working-directory: apps/api
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.32"
+          enable-cache: true
+
+      - name: Install dependencies (frozen)
+        # `--frozen` fails if uv.lock has drifted from pyproject.toml, which is
+        # the lockfile-drift gate the plan asks for.
+        run: uv sync --frozen --all-extras --dev
+
+      - name: Verify the lockfile is current
+        run: uv lock --check
+
+      - run: uv run ruff check src tests ../../tools
+      - run: uv run ruff format --check src tests ../../tools
+
+      - name: mypy (strict on services/)
+        run: uv run mypy
+
+      - name: Organization-scope lint rule
+        working-directory: .
+        run: python tools/lint_org_scope.py apps/api/src/chase/repositories
+
+      - name: The lint rule must FAIL on the deliberate fixture
+        working-directory: .
+        run: |
+          if python tools/lint_org_scope.py \
+              --models apps/api/src/chase/models \
+              tools/fixtures/unscoped_query.py; then
+            echo "::error::the org-scope lint rule passed a file that violates it"
+            exit 1
+          fi
+          echo "org-scope lint rule correctly rejected the fixture"
+
+      - name: Migrate
+        env:
+          DATABASE_URL_MIGRATE: postgresql+psycopg://chase:chase@localhost:5432/chase
+        run: uv run alembic upgrade head
+
+      - name: alembic check (models vs migrations)
+        env:
+          DATABASE_URL_MIGRATE: postgresql+psycopg://chase:chase@localhost:5432/chase
+        run: uv run alembic check
+
+      - name: pytest
+        # The suite creates and migrates its own `chase_test` database, and
+        # creates the non-owner `chase_app` role, so no extra setup step is
+        # needed here. Running the API as a non-owner is what makes the RLS
+        # assertions mean anything.
+        run: uv run pytest -q
+
+  frontend:
+    name: frontend (eslint · tsc · vitest · build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "11.22.0"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - run: pnpm -r lint
+      - run: pnpm -r typecheck
+      - run: pnpm -r test
+
+      - name: Build
+        env:
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
+          CLERK_SECRET_KEY: sk_test_ci_build_only
+        run: pnpm --filter @chase/web build
+
+  generated-client:
+    name: generated client is current and deterministic
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.32"
+          enable-cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "11.22.0"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - run: uv sync --frozen --dev
+        working-directory: apps/api
+      - run: pnpm install --frozen-lockfile
+
+      - name: Regenerate
+        run: |
+          uv --directory apps/api run python -m chase.scripts.dump_openapi \
+            ../../packages/api-client/openapi.json
+          pnpm --filter @chase/api-client generate
+
+      - name: Fail if the committed client is stale or generation is non-deterministic
+        run: |
+          if ! git diff --exit-code -- packages/api-client; then
+            echo "::error::packages/api-client is out of date or was hand-edited."
+            echo "Run 'make gen-client' and commit the result."
+            exit 1
+          fi
+
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: python tools/scan_secrets.py
+      - name: .env must never be tracked
+        run: |
+          if git ls-files --error-unmatch .env 2>/dev/null; then
+            echo "::error::.env is tracked by git; it must stay ignored"
+            exit 1
+          fi
+          echo ".env is not tracked"
