@@ -1,0 +1,12 @@
+packages:
+  - "apps/web"
+  - "packages/*"
+# unrs-resolver ships a prebuilt native binary for eslint-plugin-import's
+# resolver. Allowed explicitly rather than left to pnpm's prompt so CI is
+# non-interactive.
+allowBuilds:
+  unrs-resolver: true
+minimumReleaseAgeExclude:
+  - '@types/react-dom@19.2.5'
+
+# apps/mobile is deliberately absent — it is not created until Phase 9 (C4).

@@ -1,0 +1,11 @@
+# Ruff configuration for the repo-root tools/.
+#
+# These are standalone CLIs, not part of the `chase` package, so they sit
+# outside apps/api where the main config lives. `extend` pulls in that config so
+# there is one set of rules, with exactly one deliberate relaxation.
+extend = "../apps/api/pyproject.toml"
+
+[lint]
+# Printing is these tools' entire interface -- they are run by a human at a
+# terminal and by CI, and both read stdout.
+extend-ignore = ["T201"]

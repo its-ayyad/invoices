@@ -1,0 +1,164 @@
+[project]
+name = "chase-api"
+version = "0.1.0"
+description = "Chase — collections API"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "fastapi==0.141.1",
+  "uvicorn[standard]==0.52.4",
+  "sqlalchemy[asyncio]==2.0.52",
+  "alembic==1.19.1",
+  "asyncpg==0.31.0",
+  "psycopg[binary]==3.3.4",
+  "pydantic==2.13.4",
+  # NOT in the Phase 0 pin list; added in Phase 1 with the constraint that
+  # decided it (plan, "The standing rule").
+  #
+  # `EmailStr` is a hard requirement rather than a nicety here: an invitation is
+  # accepted by matching the invited address against Clerk's VERIFIED address,
+  # so the two sides must normalise identically. A hand-rolled regex that
+  # accepts something `email-validator` would reject -- or vice versa -- turns
+  # an authorization check into a string-comparison bug.
+  #
+  # Pydantic declares this as the `email` extra; depending on it directly keeps
+  # the version visible in this file instead of hidden behind an extra.
+  "email-validator==2.3.0",
+  "pydantic-settings==2.15.0",
+  # The [redis] extra is required, not optional: it pulls kombu[redis], whose
+  # `redis<6.5` pin is what makes the line below a RESOLVER-ENFORCED constraint
+  # rather than a comment. Plain `celery` declares no redis dependency at all,
+  # so `celery + redis==8.1.0` resolves cleanly and then risks failing at runtime.
+  # Verified 2026-08-23: celery[redis]==5.6.3 + redis==8.1.0 is unsatisfiable.
+  "celery[redis]==5.6.3",
+  "redis==6.4.0",
+  "pyjwt[crypto]==2.13.0",
+  "cryptography==50.0.0",
+  "svix==2.0.0",
+  "structlog==26.1.0",
+  "httpx==0.28.1",
+]
+
+[dependency-groups]
+dev = [
+  "ruff==0.16.4",
+  "mypy==2.3.1",
+  "pytest==9.1.1",
+  "pytest-asyncio==1.4.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/chase"]
+
+# =============================================================================
+# Tooling.  Kept in pyproject so there is one place to look, and so `uv run`
+# picks it up without a --config flag.
+# =============================================================================
+
+[tool.ruff]
+src = ["src", "tests"]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+  "E", "W",      # pycodestyle
+  "F",           # pyflakes
+  "I",           # isort
+  "N",           # pep8-naming
+  "UP",          # pyupgrade
+  "B",           # bugbear
+  "C4",          # comprehensions
+  "DTZ",         # flake8-datetimez — naive datetimes are a correctness bug here
+  "T20",         # no print()
+  "SIM",         # simplify
+  "TC",          # type-checking imports
+  "TID",         # tidy imports — enables the banned-api rule below
+  "RUF",
+]
+ignore = [
+  "B008",   # FastAPI's Depends() in defaults is the framework's idiom
+  # TC001/TC002/TC003 want runtime imports moved into `if TYPE_CHECKING:` blocks.
+  # That is actively WRONG for this codebase: FastAPI resolves route-handler
+  # annotations at runtime to build its dependency graph, and Pydantic resolves
+  # model-field annotations to build validators. `from __future__ import
+  # annotations` does not save either of them -- both call `get_type_hints`,
+  # which needs the names present at runtime. Following these rules produces a
+  # clean lint run and a NameError on the first request.
+  # TC006/TC010 stay enabled; they are about quoting, not about moving imports.
+  "TC001", "TC002", "TC003",
+  # `PgUUID` is an alias for `sqlalchemy.dialects.postgresql.UUID`, renamed at
+  # the import to keep it distinct from `uuid.UUID`, which appears in the same
+  # modules. pep8-naming reads the original ALL_CAPS name as a constant.
+  "N811",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Migrations are generated and get a free pass on line length and naming.
+"alembic/versions/*" = ["E501", "N999"]
+# The seed script and the OpenAPI dumper are CLIs; they may print.
+"src/chase/scripts/*" = ["T20"]
+# Tests legitimately read and write os.environ: pointing configuration at the
+# test database is exactly the kind of thing that must happen outside config.py.
+"tests/*" = ["S101", "TID251"]
+# The repo-root tools/ are CLIs: printing is their entire interface.
+"**/tools/*.py" = ["T20"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.environ".msg = "Read configuration through chase.config.get_settings() only (ENVIRONMENT.md §1)."
+"os.getenv".msg = "Read configuration through chase.config.get_settings() only (ENVIRONMENT.md §1)."
+
+[tool.ruff.lint.isort]
+known-first-party = ["chase"]
+
+# --- mypy --------------------------------------------------------------------
+[tool.mypy]
+files = ["src/chase", "tests"]
+python_version = "3.13"
+plugins = ["pydantic.mypy"]
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+no_implicit_reexport = true
+disallow_untyped_defs = true
+check_untyped_defs = true
+warn_return_any = true
+
+# ARCHITECTURE §5: business logic lives in services/ and policy/. Those two
+# packages are --strict; the HTTP adapters and migrations around them are not,
+# because strictness there mostly fights framework decorators.
+[[tool.mypy.overrides]]
+module = ["chase.services.*", "chase.policy.*"]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["alembic.*", "celery.*", "svix.*"]
+ignore_missing_imports = true
+
+# Celery ships no type information, so `@celery_app.task` and every `@signal.connect`
+# is an untyped decorator returning Any. Under the default settings that makes
+# each decorated function "untyped" and each Task subclass a subclass of Any --
+# reported as ~8 errors that say nothing about our code and cannot be fixed
+# without stubbing Celery ourselves. The task bodies are still fully checked;
+# only the decorator boundary is relaxed, and only in this package.
+[[tool.mypy.overrides]]
+module = ["chase.workers.*"]
+disallow_untyped_decorators = false
+disallow_subclassing_any = false
+
+# --- pytest ------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# `tests` is a package (it has __init__.py) so shared helpers can be imported as
+# `from tests.conftest import ...` rather than duplicated per module.
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q --strict-markers --strict-config"
+markers = [
+  "isolation: cross-organization isolation suite (SECURITY §3)",
+]
+filterwarnings = ["error::DeprecationWarning:chase.*"]

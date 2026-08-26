@@ -1,0 +1,39 @@
+# Secrets
+#
+# Deny by default, then re-include the one file that is meant to be committed.
+# The previous rules listed suffixes individually (.env.local, .env.*.local),
+# which left .env.production and .env.staging tracked by default -- the two most
+# likely to hold LIVE credentials. A guardrail with a hole in exactly the wrong
+# place is worse than no guardrail, because it is trusted.
+#
+# Order matters: the negation must follow the pattern it exempts.
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node
+node_modules/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Playwright
+test-results/
+playwright-report/
