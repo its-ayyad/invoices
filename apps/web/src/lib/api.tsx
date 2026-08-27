@@ -231,3 +231,122 @@ export function useSyncHistory() {
     queryFn: () => api.get<{ data: SyncJob[] }>("/api/v1/integrations/accounting/sync/history"),
   });
 }
+
+// --- Receivables (Phase 3) --------------------------------------------------
+
+export type Summary = components["schemas"]["SummaryResponse"];
+export type Aging = components["schemas"]["AgingListResponse"];
+export type Invoice = components["schemas"]["InvoiceResponse"];
+export type InvoiceDetail = components["schemas"]["InvoiceDetailResponse"];
+export type InvoicePage = components["schemas"]["InvoiceListResponse"];
+export type Customer = components["schemas"]["CustomerResponse"];
+export type CustomerDetail = components["schemas"]["CustomerDetailResponse"];
+export type CustomerPage = components["schemas"]["CustomerListResponse"];
+export type PaymentPage = components["schemas"]["PaymentListResponse"];
+export type Attention = components["schemas"]["AttentionResponse"];
+
+/** Filters the invoice list understands. Mirrors the server's allowlist. */
+export interface InvoiceFilters {
+  status?: string | undefined;
+  customer_id?: string | undefined;
+  search?: string | undefined;
+  min_amount?: string | undefined;
+  currency?: string | undefined;
+  sort?: string | undefined;
+  limit?: number | undefined;
+  cursor?: string | undefined;
+}
+
+function query(filters: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
+  }
+  const encoded = params.toString();
+  return encoded ? `?${encoded}` : "";
+}
+
+export function useSummary() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["receivables", "summary"],
+    queryFn: () => api.get<Summary>("/api/v1/invoices/summary"),
+  });
+}
+
+export function useAging() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["receivables", "aging"],
+    queryFn: () => api.get<Aging>("/api/v1/invoices/aging"),
+  });
+}
+
+export function useAttention(limit = 10) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["receivables", "attention", limit],
+    queryFn: () => api.get<Attention>(`/api/v1/receivables/attention${query({ limit })}`),
+  });
+}
+
+export function useInvoices(filters: InvoiceFilters) {
+  const api = useApi();
+  return useQuery({
+    // The cursor is deliberately part of the key: a page is a distinct
+    // resource, and reusing a cached page under a changed filter would show
+    // rows the filter excludes.
+    queryKey: ["invoices", filters],
+    queryFn: () => api.get<InvoicePage>(`/api/v1/invoices${query({ ...filters })}`),
+  });
+}
+
+export function useInvoice(invoiceId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["invoice", invoiceId],
+    queryFn: () => api.get<InvoiceDetail>(`/api/v1/invoices/${invoiceId}`),
+    enabled: invoiceId !== "",
+  });
+}
+
+export function useCustomers(filters: {
+  search?: string | undefined;
+  sort?: string | undefined;
+  cursor?: string | undefined;
+}) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["customers", filters],
+    queryFn: () => api.get<CustomerPage>(`/api/v1/customers${query({ ...filters })}`),
+  });
+}
+
+export function useCustomer(customerId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["customer", customerId],
+    queryFn: () => api.get<CustomerDetail>(`/api/v1/customers/${customerId}`),
+    enabled: customerId !== "",
+  });
+}
+
+export function useCustomerInvoices(customerId: string, cursor?: string | undefined) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["customer-invoices", customerId, cursor],
+    queryFn: () =>
+      api.get<InvoicePage>(`/api/v1/customers/${customerId}/invoices${query({ cursor })}`),
+    enabled: customerId !== "",
+  });
+}
+
+export function useCustomerPayments(customerId: string, cursor?: string | undefined) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["customer-payments", customerId, cursor],
+    queryFn: () =>
+      api.get<PaymentPage>(`/api/v1/customers/${customerId}/payments${query({ cursor })}`),
+    enabled: customerId !== "",
+  });
+}

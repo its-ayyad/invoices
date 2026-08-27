@@ -24,11 +24,14 @@ from starlette.middleware.cors import CORSMiddleware
 
 from chase.api.v1.routers import (
     audit_logs,
+    customers,
     health,
     integrations,
+    invoices,
     me,
     memberships,
     organizations,
+    receivables,
 )
 from chase.api.v1.webhooks import clerk, quickbooks
 from chase.config import Settings, get_settings
@@ -278,6 +281,9 @@ def _register_routes(app: FastAPI) -> None:
     app.include_router(memberships.router, prefix=API_V1_PREFIX)
     app.include_router(audit_logs.router, prefix=API_V1_PREFIX)
     app.include_router(integrations.router, prefix=API_V1_PREFIX)
+    app.include_router(invoices.router, prefix=API_V1_PREFIX)
+    app.include_router(customers.router, prefix=API_V1_PREFIX)
+    app.include_router(receivables.router, prefix=API_V1_PREFIX)
     app.include_router(clerk.router, prefix=API_V1_PREFIX)
     app.include_router(quickbooks.router, prefix=API_V1_PREFIX)
 

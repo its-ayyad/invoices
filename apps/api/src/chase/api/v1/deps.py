@@ -53,6 +53,7 @@ from chase.services.audit import AuditService
 from chase.services.identity import ClerkClaims, IdentityService
 from chase.services.integration import IntegrationService
 from chase.services.organization import OrganizationService
+from chase.services.receivables import ReceivablesService
 
 # ---------------------------------------------------------------------------
 # Infrastructure
@@ -368,3 +369,32 @@ def parse_uuid_or_404(value: str) -> uuid.UUID:
         return uuid.UUID(value)
     except ValueError as exc:
         raise NotFoundError("That could not be found.") from exc
+
+
+async def get_receivables(
+    actor: ActorDep, session: SessionDep, settings: SettingsDep
+) -> ReceivablesService:
+    """Resolve "today" in the organization's timezone, once per request.
+
+    Overdue-ness is a calendar question answered in the business's own timezone
+    (DATA_MODEL 4.4). Resolving it here rather than per query means every figure
+    in one response is evaluated against the same date -- a request that
+    straddled midnight while computing per-row dates could report an invoice as
+    both overdue and not.
+    """
+    from chase.repositories.organizations import OrganizationRepository
+
+    organization = await OrganizationRepository(session).get(actor.require_organization_id)
+    if organization is None:
+        from chase.core.errors import NotFoundError
+
+        raise NotFoundError("That organization could not be found.")
+
+    return ReceivablesService(
+        timezone_name=organization.timezone,
+        currency=organization.currency,
+        due_soon_days=settings.collection_due_soon_days,
+    )
+
+
+ReceivablesDep = Annotated[ReceivablesService, Depends(get_receivables)]
