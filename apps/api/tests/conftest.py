@@ -62,6 +62,17 @@ def _configure_test_environment() -> None:
     os.environ["CLERK_AUTHORIZED_PARTIES"] = TEST_AUTHORIZED_PARTY
     os.environ["CLERK_WEBHOOK_SECRET"] = "whsec_" + "d" * 32
     os.environ["APP_SECRET"] = "dGVzdC1hcHAtc2VjcmV0LWZvci1jaGFzZS10ZXN0cy0wMDAwMDA="
+    # base64 of the 32 ASCII bytes `chase-test-encryption-key-32byte`. A real
+    # AES-256 key, so provider tokens are encrypted for real in the suite -- the
+    # value is simply not a secret, which is the point.
+    #
+    # Set here rather than left to `.env`, because `.env` is gitignored: without
+    # this line the suite silently borrows the developer's generated key and
+    # passes, then fails on any machine that has never run `make bootstrap` --
+    # every fresh clone, and CI. The failure surfaces far from its cause, as a
+    # QuickBooks callback redirecting to `?status=failed` (`ENCRYPTION_KEY is not
+    # set`, raised deep inside token storage) plus ~17 cascading failures.
+    os.environ["ENCRYPTION_KEY"] = "Y2hhc2UtdGVzdC1lbmNyeXB0aW9uLWtleS0zMmJ5dGU="
     os.environ["EMAIL_PROVIDER"] = "console"
     # Effectively off. Rate limiting has its own tests; leaving production limits
     # on would make an unrelated test flake the moment the suite grows.
