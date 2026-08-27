@@ -26,6 +26,14 @@ AUDIT_EXEMPT: dict[str, str] = {
     "POST /api/v1/webhooks/clerk": (
         "enqueue-only; the worker writes the audit row once the event is applied"
     ),
+    "POST /api/v1/integrations/accounting/sync": (
+        "enqueue-only; the worker writes sync.completed once data has actually "
+        "been imported. Auditing the request would record an intent, not an event"
+    ),
+    "POST /api/v1/webhooks/quickbooks": (
+        "enqueue-only and signature-authenticated; the sync the worker triggers "
+        "writes sync.completed once authoritative data has actually been re-fetched"
+    ),
 }
 
 
@@ -63,14 +71,44 @@ EXPECTED_AUDIT_ACTIONS: dict[str, str] = {
     "POST /api/v1/memberships/invitations/accept": "invitation.accepted",
     "PATCH /api/v1/memberships/{membership_id}": "membership.role_changed",
     "DELETE /api/v1/memberships/{membership_id}": "membership.removed",
+    # Phase 2.
+    "POST /api/v1/integrations/accounting/quickbooks/connect": (
+        "integration.authorization_started"
+    ),
+    "POST /api/v1/integrations/accounting/disconnect": "integration.disconnected",
 }
 
 
 async def test_all_expected_audit_actions_are_written(
-    client: Any, owner_context: dict[str, Any], make_token: Any
+    client: Any, owner_context: dict[str, Any], make_token: Any, monkeypatch: Any
 ) -> None:
     """Drive every mutating endpoint once, then assert each action appears."""
     token = owner_context["token"]
+
+    # Phase 2: connect and disconnect. Stubbed so CI never depends on Intuit
+    # being reachable -- a suite that fails during a vendor incident is a suite
+    # people learn to ignore.
+    from tests.test_integrations import StubProvider
+
+    stub = StubProvider()
+    import chase.services.integration as integration_module
+
+    monkeypatch.setattr(integration_module, "get_accounting_provider", lambda *_a, **_k: stub)
+
+    connect = await client.post(
+        "/api/v1/integrations/accounting/quickbooks/connect", headers=auth(token)
+    )
+    assert connect.status_code == 200, connect.text
+
+    from urllib.parse import parse_qs, urlparse
+
+    state = parse_qs(urlparse(connect.json()["authorization_url"]).query)["state"][0]
+    await client.get(
+        "/api/v1/integrations/accounting/quickbooks/callback",
+        params={"code": "audit-code", "state": state, "realmId": "9130347"},
+        follow_redirects=False,
+    )
+    await client.post("/api/v1/integrations/accounting/disconnect", headers=auth(token))
 
     await client.patch(
         "/api/v1/organizations/current",

@@ -341,6 +341,17 @@ async def app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
     )
     monkeypatch.setattr(task_module.process_clerk_event, "delay", _record("process_clerk_event"))
 
+    # Phase 2 tasks. Without these the real `.delay` reaches the live Redis
+    # broker -- which SUCCEEDS silently in this environment, so the test sees no
+    # error and simply records nothing. A missing recorder here looks exactly
+    # like a handler that never enqueued.
+    from chase.workers import sync_tasks
+
+    monkeypatch.setattr(
+        sync_tasks.process_quickbooks_event, "delay", _record("process_quickbooks_event")
+    )
+    monkeypatch.setattr(sync_tasks.run_accounting_sync, "delay", _record("run_accounting_sync"))
+
     application = create_app(settings)
     application.state.redis = create_redis(settings.redis_url)
     application.state.http_client = httpx.AsyncClient(timeout=5.0)

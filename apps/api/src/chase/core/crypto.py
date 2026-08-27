@@ -70,3 +70,65 @@ def tokens_match(plaintext: str, token_hash: str) -> bool:
     need to reason about it.
     """
     return hmac.compare_digest(hash_token(plaintext), token_hash)
+
+
+# ---------------------------------------------------------------------------
+# Provider token encryption (SECURITY 4)
+# ---------------------------------------------------------------------------
+#
+# QuickBooks access and refresh tokens are stored as AES-256-GCM ciphertext in
+# BYTEA columns, never as TEXT. The encryption key lives outside the database,
+# so a database dump on its own yields no usable provider access -- that
+# separation is the entire point of risk R22.
+#
+# GCM rather than CBC because it is authenticated: tampering with a stored
+# ciphertext fails decryption rather than silently yielding different bytes.
+
+NONCE_BYTES = 12  # 96 bits -- the size AES-GCM is specified and optimised for.
+
+
+def encrypt_token(plaintext: str, key: bytes, aad: bytes) -> bytes:
+    """Encrypt a provider token. Returns ``nonce || ciphertext || tag``.
+
+    ``aad`` (additional authenticated data) is not encrypted but IS
+    authenticated: decryption fails unless the caller supplies the identical
+    value. We bind it to ``{organization_id, provider, connection_id}``, which
+    means a token row copied into another tenant's connection -- by a bug, a bad
+    migration, or an attacker with write access -- **fails to decrypt** rather
+    than working. Tenant isolation, enforced by cryptography rather than by a
+    WHERE clause.
+
+    A fresh random nonce per call is mandatory: reusing a nonce under the same
+    key is the one mistake that breaks GCM catastrophically, leaking the
+    authentication key rather than merely one message.
+    """
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if len(key) != 32:
+        raise ValueError(f"AES-256 requires a 32-byte key, got {len(key)}")
+
+    nonce = secrets.token_bytes(NONCE_BYTES)
+    ciphertext = AESGCM(key).encrypt(nonce, plaintext.encode("utf-8"), aad)
+    return nonce + ciphertext
+
+
+def decrypt_token(blob: bytes, key: bytes, aad: bytes) -> str:
+    """Reverse of :func:`encrypt_token`. Raises on tampering or wrong ``aad``."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if len(key) != 32:
+        raise ValueError(f"AES-256 requires a 32-byte key, got {len(key)}")
+    if len(blob) <= NONCE_BYTES:
+        raise ValueError("ciphertext is too short to contain a nonce")
+
+    nonce, ciphertext = blob[:NONCE_BYTES], blob[NONCE_BYTES:]
+    return AESGCM(key).decrypt(nonce, ciphertext, aad).decode("utf-8")
+
+
+def token_aad(organization_id: object, provider: object, connection_id: object) -> bytes:
+    """The binding that makes a stolen or misplaced ciphertext useless.
+
+    Built from stable identifiers only. Anything mutable in here would make
+    previously-written ciphertext undecryptable the moment it changed.
+    """
+    return f"{organization_id}|{provider}|{connection_id}".encode()

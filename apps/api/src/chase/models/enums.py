@@ -81,6 +81,76 @@ class WebhookStatus(StrEnum):
     IGNORED = "IGNORED"
 
 
+# --- Phase 2: accounting integration ----------------------------------------
+
+
+class AccountingProviderName(StrEnum):
+    """``XERO`` is reserved, not implemented.
+
+    The value exists so a second adapter needs no ``ALTER TYPE`` migration --
+    the same reasoning that created all four webhook providers in Phase 1 (C11).
+    No Xero code is written in V1.
+    """
+
+    QUICKBOOKS = "QUICKBOOKS"
+    XERO = "XERO"
+
+
+class ConnectionStatus(StrEnum):
+    """``EXPIRED`` and ``ERROR`` are distinct on purpose.
+
+    EXPIRED means the credential died and the user must reconnect. ERROR means
+    the provider is failing and we backed off. Collapsing them would tell a user
+    to re-authorise when the real problem was a provider outage.
+    """
+
+    CONNECTED = "CONNECTED"
+    EXPIRED = "EXPIRED"
+    REVOKED = "REVOKED"
+    ERROR = "ERROR"
+    DISCONNECTED = "DISCONNECTED"
+
+
+class InvoiceStatus(StrEnum):
+    """Provider payment state ONLY.
+
+    There is deliberately no ``OVERDUE`` member. Overdue-ness is derived per
+    request in the organization's timezone (DATA_MODEL 4.4); storing it would
+    create a column that is wrong every night between a due date passing and the
+    next job run, and a second source of truth about money.
+    """
+
+    DRAFT = "DRAFT"
+    OPEN = "OPEN"
+    PARTIALLY_PAID = "PARTIALLY_PAID"
+    PAID = "PAID"
+    VOID = "VOID"
+
+
+class SyncScope(StrEnum):
+    """``MESSAGES`` is reserved for Phase 5's email sync."""
+
+    FULL = "FULL"
+    CUSTOMERS = "CUSTOMERS"
+    INVOICES = "INVOICES"
+    PAYMENTS = "PAYMENTS"
+    MESSAGES = "MESSAGES"
+
+
+class SyncStatus(StrEnum):
+    """``PARTIAL`` is the difference between "retry the rest" and "start over".
+
+    A run that fetched some pages and then hit a 429 has done real, checkpointed
+    work. Calling that FAILED would throw it away.
+    """
+
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    PARTIAL = "PARTIAL"
+    FAILED = "FAILED"
+
+
 def pg_enum(enum_class: type[StrEnum], name: str) -> SAEnum:
     """Build a native PG enum that stores the *value*, not the Python name.
 

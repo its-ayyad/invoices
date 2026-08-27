@@ -27,7 +27,7 @@ celery_app = Celery(
     "chase",
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
-    include=["chase.workers.tasks"],
+    include=["chase.workers.tasks", "chase.workers.sync_tasks"],
 )
 
 celery_app.conf.update(
@@ -74,6 +74,13 @@ celery_app.Task = BaseTask
 # is renewed in the background well before its TTL, so a normal request never
 # waits on a fetch (API 1.2).
 celery_app.conf.beat_schedule = {
+    # QuickBooks refresh tokens rotate on a ~24-26h cadence, so an idle
+    # connection can die between syncs. This sweep is what stops that being
+    # discovered by a user (QB5).
+    "refresh-expiring-provider-tokens": {
+        "task": "chase.workers.sync_tasks.refresh_expiring_tokens",
+        "schedule": 3600.0,
+    },
     "refresh-clerk-jwks": {
         "task": "chase.workers.tasks.refresh_clerk_jwks",
         # Half the cache TTL, so a failed refresh has a full second attempt

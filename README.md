@@ -4,7 +4,7 @@
 
 Chase is an AI-assisted accounts-receivable assistant for small B2B service businesses. It monitors invoices from your accounting system, learns how each customer actually pays, recommends the right collection action, drafts the message — and waits for you to approve it before anything is sent.
 
-> **Status: Phase 1 complete — the foundation runs.** Clerk authentication, organizations, memberships, invitations, audit logging, row-level tenant isolation, the Celery worker, and the web shell are implemented and tested. Receivables, AI recommendations, and sending arrive in Phases 2–5.
+> **Status: Phase 1 complete and merged. Phase 2 (QuickBooks) approved, not yet implemented — see [PHASE_2_PLAN](docs/PHASE_2_PLAN.md).** Clerk authentication, organizations, memberships, invitations, audit logging, row-level tenant isolation, the Celery worker, and the web shell are implemented and tested. Receivables, AI recommendations, and sending arrive in Phases 2–5.
 
 ## Quick start
 
@@ -46,7 +46,8 @@ Set `CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_ISSUER`, and `CLERK_WEBH
 | [INTEGRATIONS](docs/INTEGRATIONS.md) | QuickBooks, Gmail, Stripe — and their verification requirements |
 | [SECURITY](docs/SECURITY.md) | Threat model, risk register, cryptography, privacy |
 | [ENVIRONMENT](docs/ENVIRONMENT.md) | Full configuration catalogue, local development |
-| [IMPLEMENTATION_PLAN](docs/IMPLEMENTATION_PLAN.md) | Phases 1–9 with checkable exit criteria, open decisions |
+| [IMPLEMENTATION_PLAN](docs/IMPLEMENTATION_PLAN.md) | Phases 1–10 with checkable exit criteria, open decisions |
+| [PHASE_2_PLAN](docs/PHASE_2_PLAN.md) | QuickBooks integration: verification record, decisions QB1–QB9, exit criteria |
 
 ## Core invariants
 

@@ -118,6 +118,21 @@ class Settings(BaseSettings):
     quickbooks_sync_interval_minutes: int = 30
     quickbooks_sync_overlap_minutes: int = 5
     quickbooks_max_rps: int = 8
+    # API schema version. >= 75 is required: 1-74 were deprecated 2025-08-01 and
+    # any request below 75 is now treated as 75. Omitting it entirely falls back
+    # to the 2014 schema, which silently drops fields (QB9 -- re-verified
+    # 2026-08-27, no v76 exists).
+    quickbooks_minor_version: int = 75
+    # Sources disagree (10 vs 40); the conservative reading is correct under
+    # either, and being slower beats being throttled (QB4).
+    quickbooks_max_concurrency: int = 10
+    # CDC cannot look back further than 30 days, so a connection idle beyond
+    # this threshold CANNOT be caught up incrementally and is forced to a full
+    # resync. Set safely below the provider ceiling.
+    quickbooks_full_resync_after_idle_days: int = 25
+    # Refresh tokens rotate on a ~24-26h cadence (Nov 2025 policy change), so an
+    # idle connection can die on its own. Keep-alive runs inside this window.
+    quickbooks_token_keepalive_hours: int = 12
 
     # --- 5 Gmail (Phase 5) ----------------------------------------------------
     gmail_client_id: str = ""

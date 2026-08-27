@@ -28,6 +28,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Connection status for accounting and email */
+        get: operations["get_integrations_api_v1_integrations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/accounting/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disconnect the accounting provider [ADMIN] */
+        post: operations["disconnect_accounting_api_v1_integrations_accounting_disconnect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/accounting/quickbooks/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begin QuickBooks authorization [ADMIN] */
+        post: operations["connect_quickbooks_api_v1_integrations_accounting_quickbooks_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/accounting/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Trigger a synchronization [ADMIN]
+         * @description Enqueue a sync and return its job id.
+         *
+         *     **Sync is always a job, never a request** (ARCHITECTURE 7). A full ledger
+         *     import takes minutes; an HTTP request that waited for one would be a timeout
+         *     with extra steps. The client polls `sync/{job_id}`.
+         */
+        post: operations["trigger_sync_api_v1_integrations_accounting_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/accounting/sync/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent synchronization history */
+        get: operations["get_sync_history_api_v1_integrations_accounting_sync_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/accounting/sync/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One synchronization job */
+        get: operations["get_sync_job_api_v1_integrations_accounting_sync__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -257,6 +366,38 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** AccountingConnectionResponse */
+        AccountingConnectionResponse: {
+            /** Company Name */
+            company_name: string | null;
+            /**
+             * Connected At
+             * Format: date-time
+             */
+            connected_at: string;
+            counts: components["schemas"]["SyncCountsResponse"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Synced At */
+            last_synced_at: string | null;
+            provider: components["schemas"]["AccountingProviderName"];
+            status: components["schemas"]["ConnectionStatus"];
+        };
+        /**
+         * AccountingProviderName
+         * @description ``XERO`` is reserved, not implemented.
+         *
+         *     The value exists so a second adapter needs no ``ALTER TYPE`` migration --
+         *     the same reasoning that created all four webhook providers in Phase 1 (C11).
+         *     No Xero code is written in V1.
+         * @enum {string}
+         */
+        AccountingProviderName: AccountingProviderName;
         /**
          * ActorType
          * @description Who performed an audited action.
@@ -308,6 +449,24 @@ export interface components {
             /** User Id */
             user_id: string | null;
         };
+        /**
+         * ConnectResponse
+         * @description The URL the browser is sent to for consent.
+         */
+        ConnectResponse: {
+            /** Authorization Url */
+            authorization_url: string;
+        };
+        /**
+         * ConnectionStatus
+         * @description ``EXPIRED`` and ``ERROR`` are distinct on purpose.
+         *
+         *     EXPIRED means the credential died and the user must reconnect. ERROR means
+         *     the provider is failing and we backed off. Collapsing them would tell a user
+         *     to re-authorise when the real problem was a provider outage.
+         * @enum {string}
+         */
+        ConnectionStatus: ConnectionStatus;
         /** CreateInvitationRequest */
         CreateInvitationRequest: {
             /**
@@ -394,6 +553,18 @@ export interface components {
         HealthResponse: {
             /** Status */
             status: string;
+        };
+        /**
+         * IntegrationsStatusResponse
+         * @description What `/settings/integrations` renders.
+         *
+         *     `email` is declared now and always None: Gmail is Phase 5. Declaring it
+         *     keeps the client contract stable so the UI needs no reshaping later.
+         */
+        IntegrationsStatusResponse: {
+            accounting: components["schemas"]["AccountingConnectionResponse"] | null;
+            /** Email */
+            email?: null;
         };
         /** InvitationListResponse */
         InvitationListResponse: {
@@ -551,6 +722,75 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** SyncCountsResponse */
+        SyncCountsResponse: {
+            /** Customers */
+            customers: number;
+            /** Invoices */
+            invoices: number;
+            /** Payments */
+            payments: number;
+        };
+        /** SyncJobListResponse */
+        SyncJobListResponse: {
+            /** Data */
+            data: components["schemas"]["SyncJobResponse"][];
+        };
+        /** SyncJobResponse */
+        SyncJobResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Forced Full */
+            forced_full: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Records Synced */
+            records_synced: number;
+            scope: components["schemas"]["SyncScope"];
+            /** Started At */
+            started_at: string | null;
+            status: components["schemas"]["SyncStatus"];
+        };
+        /**
+         * SyncScope
+         * @description ``MESSAGES`` is reserved for Phase 5's email sync.
+         * @enum {string}
+         */
+        SyncScope: SyncScope;
+        /**
+         * SyncStatus
+         * @description ``PARTIAL`` is the difference between "retry the rest" and "start over".
+         *
+         *     A run that fetched some pages and then hit a 429 has done real, checkpointed
+         *     work. Calling that FAILED would throw it away.
+         * @enum {string}
+         */
+        SyncStatus: SyncStatus;
+        /**
+         * TriggerSyncRequest
+         * @description `full=true` forces a complete re-import rather than an incremental pass.
+         *
+         *     Exposed because a user who suspects Chase is out of step with QuickBooks
+         *     needs a way to force reconciliation without waiting for the idle-window
+         *     trigger.
+         */
+        TriggerSyncRequest: {
+            /**
+             * Full
+             * @default false
+             */
+            full: boolean;
+        };
         /** UpdateMembershipRequest */
         UpdateMembershipRequest: {
             /**
@@ -615,8 +855,10 @@ export interface components {
     pathItems: never;
 }
 export type SchemaAcceptInvitationRequest = components['schemas']['AcceptInvitationRequest'];
+export type SchemaAccountingConnectionResponse = components['schemas']['AccountingConnectionResponse'];
 export type SchemaAuditLogPageResponse = components['schemas']['AuditLogPageResponse'];
 export type SchemaAuditLogResponse = components['schemas']['AuditLogResponse'];
+export type SchemaConnectResponse = components['schemas']['ConnectResponse'];
 export type SchemaCreateInvitationRequest = components['schemas']['CreateInvitationRequest'];
 export type SchemaCreateOrganizationRequest = components['schemas']['CreateOrganizationRequest'];
 export type SchemaEntitlementSnapshot = components['schemas']['EntitlementSnapshot'];
@@ -625,6 +867,7 @@ export type SchemaErrorDetail = components['schemas']['ErrorDetail'];
 export type SchemaErrorResponse = components['schemas']['ErrorResponse'];
 export type SchemaHttpValidationError = components['schemas']['HTTPValidationError'];
 export type SchemaHealthResponse = components['schemas']['HealthResponse'];
+export type SchemaIntegrationsStatusResponse = components['schemas']['IntegrationsStatusResponse'];
 export type SchemaInvitationListResponse = components['schemas']['InvitationListResponse'];
 export type SchemaInvitationResponse = components['schemas']['InvitationResponse'];
 export type SchemaMeResponse = components['schemas']['MeResponse'];
@@ -635,6 +878,10 @@ export type SchemaOnboardingStateResponse = components['schemas']['OnboardingSta
 export type SchemaOrganizationResponse = components['schemas']['OrganizationResponse'];
 export type SchemaReadinessComponent = components['schemas']['ReadinessComponent'];
 export type SchemaReadinessResponse = components['schemas']['ReadinessResponse'];
+export type SchemaSyncCountsResponse = components['schemas']['SyncCountsResponse'];
+export type SchemaSyncJobListResponse = components['schemas']['SyncJobListResponse'];
+export type SchemaSyncJobResponse = components['schemas']['SyncJobResponse'];
+export type SchemaTriggerSyncRequest = components['schemas']['TriggerSyncRequest'];
 export type SchemaUpdateMembershipRequest = components['schemas']['UpdateMembershipRequest'];
 export type SchemaUpdateOrganizationRequest = components['schemas']['UpdateOrganizationRequest'];
 export type SchemaUserResponse = components['schemas']['UserResponse'];
@@ -684,6 +931,301 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_integrations_api_v1_integrations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationsStatusResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    disconnect_accounting_api_v1_integrations_accounting_disconnect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    connect_quickbooks_api_v1_integrations_accounting_quickbooks_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Already connected */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    trigger_sync_api_v1_integrations_accounting_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriggerSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncJobResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_sync_history_api_v1_integrations_accounting_sync_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncJobListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_sync_job_api_v1_integrations_accounting_sync__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncJobResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1419,6 +1961,10 @@ export interface operations {
         };
     };
 }
+export enum AccountingProviderName {
+    QUICKBOOKS = "QUICKBOOKS",
+    XERO = "XERO"
+}
 export enum ActorType {
     USER = "USER",
     SYSTEM = "SYSTEM",
@@ -1427,6 +1973,13 @@ export enum ActorType {
 export enum ApprovalMode {
     MANUAL = "MANUAL",
     AUTO = "AUTO"
+}
+export enum ConnectionStatus {
+    CONNECTED = "CONNECTED",
+    EXPIRED = "EXPIRED",
+    REVOKED = "REVOKED",
+    ERROR = "ERROR",
+    DISCONNECTED = "DISCONNECTED"
 }
 export enum CreateInvitationRequestRole {
     ADMIN = "ADMIN",
@@ -1441,6 +1994,20 @@ export enum OrgTone {
     FRIENDLY = "FRIENDLY",
     PROFESSIONAL = "PROFESSIONAL",
     FIRM = "FIRM"
+}
+export enum SyncScope {
+    FULL = "FULL",
+    CUSTOMERS = "CUSTOMERS",
+    INVOICES = "INVOICES",
+    PAYMENTS = "PAYMENTS",
+    MESSAGES = "MESSAGES"
+}
+export enum SyncStatus {
+    QUEUED = "QUEUED",
+    RUNNING = "RUNNING",
+    SUCCEEDED = "SUCCEEDED",
+    PARTIAL = "PARTIAL",
+    FAILED = "FAILED"
 }
 export enum UpdateMembershipRequestRole {
     ADMIN = "ADMIN",

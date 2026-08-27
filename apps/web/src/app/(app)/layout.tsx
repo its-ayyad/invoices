@@ -18,6 +18,7 @@ import { useMe } from "@/lib/api";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard" },
+  { href: "/settings/integrations", label: "Integrations" },
   { href: "/settings/members", label: "Members" },
 ] as const;
 
