@@ -1,6 +1,6 @@
 # Chase — System Architecture
 
-> Status: **Phase 1 implemented.** Sections 3–6 and 9 are live in `apps/api`; Phases 2–10 remain proposals. Deviations found while building are recorded in [IMPLEMENTATION_PLAN — Phase 1 build findings](./IMPLEMENTATION_PLAN.md).
+> Status: **Phase 1 implemented; Phase 2 approved.** Sections 3–6 and 9 are live in `apps/api`. The `AccountingProvider` seam in §6.1 is **designed but not yet built** — it lands in Phase 2 ([PHASE_2_PLAN](./PHASE_2_PLAN.md)). Phases 3–10 remain proposals. Deviations found while building are recorded in [IMPLEMENTATION_PLAN — Phase 1 build findings](./IMPLEMENTATION_PLAN.md).
 > Companion documents: [DATA_MODEL](./DATA_MODEL.md) · [API](./API.md) · [INTEGRATIONS](./INTEGRATIONS.md) · [AI](./AI.md) · [SECURITY](./SECURITY.md) · [ENVIRONMENT](./ENVIRONMENT.md) · [IMPLEMENTATION_PLAN](./IMPLEMENTATION_PLAN.md)
 
 ---
@@ -239,7 +239,7 @@ class AccountingProvider(Protocol):
     def parse_webhook(self, body: bytes) -> list[ChangeNotification]: ...
 ```
 
-`RawCustomer` / `RawInvoice` / `RawPayment` are **provider-neutral canonical models**. QuickBooks-shaped JSON is normalized inside `providers/accounting/quickbooks/mapper.py` and never escapes it. A Xero adapter later implements the same protocol and its own mapper; nothing in `services/` changes. That is the entire test of whether §11 was satisfied — and it's enforceable: a lint rule forbids importing `providers.accounting.quickbooks` from anywhere outside `providers/accounting/` and the provider registry.
+`RawCustomer` / `RawInvoice` / `RawPayment` are **provider-neutral canonical models**. QuickBooks-shaped JSON is normalized inside `providers/accounting/quickbooks/mapper.py` and never escapes it. A Xero adapter later implements the same protocol and its own mapper; nothing in `services/` changes. That is the entire test of whether §11 was satisfied — and it's enforceable: a lint rule forbids importing `providers.accounting.quickbooks` from anywhere outside `providers/accounting/` and the provider registry. **Not yet built** — `tools/lint_provider_imports.py` lands in Phase 2 alongside the adapter, with a deliberately-violating fixture and a test asserting the rule rejects it, mirroring `tools/lint_org_scope.py` ([PHASE_2_PLAN §7](./PHASE_2_PLAN.md)).
 
 Note the asymmetry the protocol must tolerate: QuickBooks webhooks notify *that* an entity changed, not *what* it changed to. So `parse_webhook` returns change notifications, and the sync path re-fetches. A provider that sends full payloads still fits (it can return notifications and let the fetch be a cache hit).
 

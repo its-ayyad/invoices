@@ -43,6 +43,7 @@ from chase.db.session import (
 from chase.models.enums import MemberRole
 from chase.models.membership import Membership
 from chase.models.user import User
+from chase.repositories.accounting_connections import AccountingConnectionRepository
 from chase.repositories.audit_logs import AuditLogRepository
 from chase.repositories.invitations import InvitationRepository
 from chase.repositories.memberships import MembershipRepository
@@ -50,6 +51,7 @@ from chase.repositories.organizations import OrganizationRepository
 from chase.repositories.users import UserRepository
 from chase.services.audit import AuditService
 from chase.services.identity import ClerkClaims, IdentityService
+from chase.services.integration import IntegrationService
 from chase.services.organization import OrganizationService
 
 # ---------------------------------------------------------------------------
@@ -330,6 +332,21 @@ async def get_organization_service(
 
 
 OrganizationServiceDep = Annotated[OrganizationService, Depends(get_organization_service)]
+
+
+async def get_integration_service(
+    session: SessionDep, redis: RedisDep, audit: AuditServiceDep, settings: SettingsDep
+) -> IntegrationService:
+    return IntegrationService(
+        session=session,
+        redis=redis,
+        connections=AccountingConnectionRepository(session),
+        audit=audit,
+        settings=settings,
+    )
+
+
+IntegrationServiceDep = Annotated[IntegrationService, Depends(get_integration_service)]
 
 
 async def get_audit_repository(session: SessionDep) -> AuditLogRepository:

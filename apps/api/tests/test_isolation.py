@@ -37,6 +37,17 @@ COVERED_ROUTES: dict[str, str] = {
     "GET /api/v1/memberships/invitations": "scoped_listing",
     "DELETE /api/v1/memberships/invitations/{invitation_id}": "cross_tenant",
     "GET /api/v1/audit-logs": "scoped_listing",
+    # Phase 2. All three are scoped_listing: none takes a resource id, because
+    # the connection is always the caller's own -- there is no client-supplied
+    # connection or realm identifier anywhere in this surface.
+    "GET /api/v1/integrations": "scoped_listing",
+    "POST /api/v1/integrations/accounting/quickbooks/connect": "scoped_listing",
+    "POST /api/v1/integrations/accounting/disconnect": "scoped_listing",
+    "POST /api/v1/integrations/accounting/sync": "scoped_listing",
+    "GET /api/v1/integrations/accounting/sync/history": "scoped_listing",
+    # The only Phase 2 endpoint taking a resource id, so the only one that can
+    # be aimed at another tenant's row.
+    "GET /api/v1/integrations/accounting/sync/{job_id}": "cross_tenant",
 }
 
 
@@ -301,3 +312,165 @@ async def test_a_tampered_cursor_is_rejected(client: Any, two_orgs: dict[str, An
         headers=auth(two_orgs["token_a"]),
     )
     assert response.status_code == 400
+
+
+# --- Phase 2: integrations ---------------------------------------------------
+
+
+async def test_integration_status_shows_only_your_own_connection(
+    client: Any, two_orgs: dict[str, Any], monkeypatch: Any
+) -> None:
+    """Org A connects; org B must see nothing."""
+    from urllib.parse import parse_qs, urlparse
+
+    import chase.services.integration as integration_module
+    from tests.test_integrations import StubProvider
+
+    monkeypatch.setattr(
+        integration_module, "get_accounting_provider", lambda *_a, **_k: StubProvider()
+    )
+
+    connect = await client.post(
+        "/api/v1/integrations/accounting/quickbooks/connect",
+        headers=auth(two_orgs["token_a"]),
+    )
+    state = parse_qs(urlparse(connect.json()["authorization_url"]).query)["state"][0]
+    await client.get(
+        "/api/v1/integrations/accounting/quickbooks/callback",
+        params={"code": "iso-code", "state": state, "realmId": "ISO-REALM-A"},
+        follow_redirects=False,
+    )
+
+    a_view = (await client.get("/api/v1/integrations", headers=auth(two_orgs["token_a"]))).json()
+    b_view = (await client.get("/api/v1/integrations", headers=auth(two_orgs["token_b"]))).json()
+
+    assert a_view["accounting"] is not None
+    assert b_view["accounting"] is None, "org B must not see org A's connection"
+
+
+async def test_org_b_cannot_disconnect_org_a_connection(
+    client: Any, two_orgs: dict[str, Any], monkeypatch: Any
+) -> None:
+    """There is no connection id in this API, so B has nothing to aim at.
+
+    The isolation here is structural rather than checked: disconnect resolves
+    the caller's own connection, so B's request finds none and 404s while A's
+    stays untouched.
+    """
+    from urllib.parse import parse_qs, urlparse
+
+    import chase.services.integration as integration_module
+    from tests.test_integrations import StubProvider
+
+    monkeypatch.setattr(
+        integration_module, "get_accounting_provider", lambda *_a, **_k: StubProvider()
+    )
+
+    connect = await client.post(
+        "/api/v1/integrations/accounting/quickbooks/connect",
+        headers=auth(two_orgs["token_a"]),
+    )
+    state = parse_qs(urlparse(connect.json()["authorization_url"]).query)["state"][0]
+    await client.get(
+        "/api/v1/integrations/accounting/quickbooks/callback",
+        params={"code": "iso-code-2", "state": state, "realmId": "ISO-REALM-B"},
+        follow_redirects=False,
+    )
+
+    response = await client.post(
+        "/api/v1/integrations/accounting/disconnect", headers=auth(two_orgs["token_b"])
+    )
+    assert response.status_code == 404
+
+    still_there = (
+        await client.get("/api/v1/integrations", headers=auth(two_orgs["token_a"]))
+    ).json()["accounting"]
+    assert still_there is not None and still_there["status"] == "CONNECTED"
+
+
+async def test_connect_is_scoped_to_the_calling_organization(
+    client: Any, two_orgs: dict[str, Any], monkeypatch: Any
+) -> None:
+    """The state binds the caller's org; nothing in the request can change it."""
+    import chase.services.integration as integration_module
+    from tests.test_integrations import StubProvider
+
+    monkeypatch.setattr(
+        integration_module, "get_accounting_provider", lambda *_a, **_k: StubProvider()
+    )
+
+    response = await client.post(
+        "/api/v1/integrations/accounting/quickbooks/connect",
+        headers=auth(two_orgs["token_b"]),
+    )
+    assert response.status_code == 200
+
+    logs_a = (await client.get("/api/v1/audit-logs", headers=auth(two_orgs["token_a"]))).json()[
+        "data"
+    ]
+    assert not [r for r in logs_a if r["action"] == "integration.authorization_started"], (
+        "org A must not see org B's authorization audit row"
+    )
+
+
+async def test_org_b_cannot_read_org_a_sync_job(
+    client: Any, two_orgs: dict[str, Any], monkeypatch: Any
+) -> None:
+    """**404, never 403.** A 403 confirms the id exists.
+
+    This is the one Phase 2 endpoint that takes a resource id, so it is the only
+    one where a UUID could be aimed across a tenant boundary.
+    """
+    from urllib.parse import parse_qs, urlparse
+
+    import chase.services.integration as integration_module
+    from tests.test_integrations import StubProvider
+
+    monkeypatch.setattr(
+        integration_module, "get_accounting_provider", lambda *_a, **_k: StubProvider()
+    )
+    monkeypatch.setattr(
+        "chase.api.v1.routers.integrations.run_accounting_sync.delay",
+        lambda **_kw: None,
+    )
+
+    connect = await client.post(
+        "/api/v1/integrations/accounting/quickbooks/connect",
+        headers=auth(two_orgs["token_a"]),
+    )
+    state = parse_qs(urlparse(connect.json()["authorization_url"]).query)["state"][0]
+    await client.get(
+        "/api/v1/integrations/accounting/quickbooks/callback",
+        params={"code": "sync-iso", "state": state, "realmId": "SYNC-ISO-REALM"},
+        follow_redirects=False,
+    )
+
+    triggered = await client.post(
+        "/api/v1/integrations/accounting/sync",
+        json={"full": False},
+        headers=auth(two_orgs["token_a"]),
+    )
+    assert triggered.status_code == 202, triggered.text
+    job_id = triggered.json()["id"]
+
+    # Org A can read its own job.
+    assert (
+        await client.get(
+            f"/api/v1/integrations/accounting/sync/{job_id}",
+            headers=auth(two_orgs["token_a"]),
+        )
+    ).status_code == 200
+
+    # Org B cannot, and is told nothing about whether it exists.
+    stolen = await client.get(
+        f"/api/v1/integrations/accounting/sync/{job_id}", headers=auth(two_orgs["token_b"])
+    )
+    assert stolen.status_code == 404
+
+    # ...and B's own history stays empty.
+    history_b = (
+        await client.get(
+            "/api/v1/integrations/accounting/sync/history", headers=auth(two_orgs["token_b"])
+        )
+    ).json()
+    assert history_b["data"] == []

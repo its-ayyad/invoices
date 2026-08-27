@@ -79,16 +79,50 @@ AI_ENABLED=true                    # false → policy-only recommendations (a re
 
 ## 4. QuickBooks
 
+> Values verified 2026-08-27; see [INTEGRATIONS §1](./INTEGRATIONS.md) and
+> [PHASE_2_PLAN §2](./PHASE_2_PLAN.md) for the source behind each. These variables are
+> **declared here but not yet read** — `config.py` gains them with the Phase 2 code, so the
+> catalogue and the settings model land together rather than drifting.
+
 ```dotenv
 QUICKBOOKS_CLIENT_ID=
 QUICKBOOKS_CLIENT_SECRET=
 QUICKBOOKS_REDIRECT_URI=http://localhost:8000/api/v1/integrations/accounting/quickbooks/callback
-QUICKBOOKS_ENVIRONMENT=sandbox     # sandbox | production
+# sandbox | production. Selects the API base URL and the credential pair.
+# The OAuth authorize/token/revoke endpoints are IDENTICAL for both.
+QUICKBOOKS_ENVIRONMENT=sandbox
 QUICKBOOKS_WEBHOOK_VERIFIER_TOKEN=
+# API schema version. >= 75 required; 1-74 were retired 2025-08-01, and omitting
+# it silently falls back to the 2014 schema. Pinned, never "latest" (QB9).
+QUICKBOOKS_MINOR_VERSION=75
+# Steady state is webhook + CDC driven; this is the safety poll, not the primary path.
 QUICKBOOKS_SYNC_INTERVAL_MINUTES=30
-QUICKBOOKS_SYNC_OVERLAP_MINUTES=5  # delta-window safety overlap
-QUICKBOOKS_MAX_RPS=8               # keep under the documented per-realm limit
+# Delta-window overlap for clock skew. Safe because upserts are idempotent.
+QUICKBOOKS_SYNC_OVERLAP_MINUTES=5
+# Below the documented 500/min per-realm ceiling.
+QUICKBOOKS_MAX_RPS=8
+# Sources disagree (10 vs 40). We take the conservative reading (QB4).
+QUICKBOOKS_MAX_CONCURRENCY=10
+# CDC cannot look back further than 30 days, so a connection idle beyond this
+# threshold CANNOT be caught up incrementally and is forced to a full resync.
+# Set safely below the provider ceiling.
+QUICKBOOKS_FULL_RESYNC_AFTER_IDLE_DAYS=25
+# Refresh tokens rotate every ~24-26h (Nov 2025 policy change), so an idle
+# connection can die on its own. Keep-alive runs inside this window.
+QUICKBOOKS_TOKEN_KEEPALIVE_HOURS=12
 ```
+
+`QUICKBOOKS_FULL_RESYNC_AFTER_IDLE_DAYS` and `QUICKBOOKS_TOKEN_KEEPALIVE_HOURS` are
+configuration rather than constants for the same reason as the `COLLECTION_*` settings:
+both encode a provider limit that Intuit can change without notice, and discovering that
+by way of a silently stale ledger is unacceptable.
+
+**Sandbox observation, 2026-08-27 (INTEGRATIONS Correction 2a, PHASE_2_PLAN V17):** the
+refresh token our live sandbox connection received is valid for **~101 days**, not the
+announced 5 years — that policy has not reached this realm yet. `QUICKBOOKS_TOKEN_KEEPALIVE_HOURS`
+is therefore doing real work today: a connection left idle past ~100 days dies and the user
+must reconnect. Do not raise it toward the token lifetime on the assumption that tokens are
+long-lived.
 
 ## 5. Gmail
 

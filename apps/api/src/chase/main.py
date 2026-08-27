@@ -22,8 +22,15 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
-from chase.api.v1.routers import audit_logs, health, me, memberships, organizations
-from chase.api.v1.webhooks import clerk
+from chase.api.v1.routers import (
+    audit_logs,
+    health,
+    integrations,
+    me,
+    memberships,
+    organizations,
+)
+from chase.api.v1.webhooks import clerk, quickbooks
 from chase.config import Settings, get_settings
 from chase.core.errors import AppError, ErrorCode
 from chase.core.ids import new_id
@@ -52,6 +59,12 @@ PUBLIC_ROUTE_PATHS = frozenset(
         "/docs/oauth2-redirect",
         "/redoc",
         f"{API_V1_PREFIX}/webhooks/clerk",  # authenticated by Svix signature
+        # Authenticated by intuit-signature (HMAC-SHA256 over the raw body).
+        f"{API_V1_PREFIX}/webhooks/quickbooks",
+        # Reached by a browser redirect from Intuit, which carries no
+        # Authorization header. Authenticated by the Redis-bound single-use
+        # OAuth state instead -- see the router docstring.
+        f"{API_V1_PREFIX}/integrations/accounting/quickbooks/callback",
     }
 )
 
@@ -264,7 +277,9 @@ def _register_routes(app: FastAPI) -> None:
     app.include_router(organizations.router, prefix=API_V1_PREFIX)
     app.include_router(memberships.router, prefix=API_V1_PREFIX)
     app.include_router(audit_logs.router, prefix=API_V1_PREFIX)
+    app.include_router(integrations.router, prefix=API_V1_PREFIX)
     app.include_router(clerk.router, prefix=API_V1_PREFIX)
+    app.include_router(quickbooks.router, prefix=API_V1_PREFIX)
 
 
 app = create_app()

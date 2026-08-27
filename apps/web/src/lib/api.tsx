@@ -24,12 +24,17 @@ import {
 } from "@tanstack/react-query";
 import * as React from "react";
 
+import { isSyncJobActive } from "@/lib/sync-job";
+
 import type { components } from "@chase/api-client";
 
 export type Me = components["schemas"]["MeResponse"];
 export type Organization = components["schemas"]["OrganizationResponse"];
 export type Membership = components["schemas"]["MembershipResponse"];
 export type Invitation = components["schemas"]["InvitationResponse"];
+export type Integrations = components["schemas"]["IntegrationsStatusResponse"];
+export type AccountingConnection = components["schemas"]["AccountingConnectionResponse"];
+export type SyncJob = components["schemas"]["SyncJobResponse"];
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -156,3 +161,73 @@ export function errorMessage(error: unknown): string {
 }
 
 export { ApiError };
+
+// --- Integrations (Phase 2) -------------------------------------------------
+
+export function useIntegrations() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["integrations"],
+    queryFn: () => api.get<Integrations>("/api/v1/integrations"),
+  });
+}
+
+export function useConnectQuickBooks() {
+  const api = useApi();
+  return useMutation({
+    mutationFn: () =>
+      api.post<{ authorization_url: string }>(
+        "/api/v1/integrations/accounting/quickbooks/connect",
+      ),
+    onSuccess: (data) => {
+      // A full navigation, not a fetch: consent happens on Intuit's own origin
+      // and must be visible to the user, who has to see what they are granting.
+      window.location.href = data.authorization_url;
+    },
+  });
+}
+
+export function useDisconnectAccounting() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<void>("/api/v1/integrations/accounting/disconnect"),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+  });
+}
+
+export function useTriggerSync() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (full: boolean) =>
+      api.post<SyncJob>("/api/v1/integrations/accounting/sync", { body: { full } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+  });
+}
+
+/**
+ * Poll one sync job until it reaches a terminal state.
+ *
+ * A ledger import takes minutes, so the API returns a job id rather than
+ * blocking. Polling stops on its own once the job finishes, so a user who
+ * leaves the tab open does not keep hitting the API forever.
+ */
+export function useSyncJob(jobId: string | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["sync-job", jobId],
+    queryFn: () => api.get<SyncJob>(`/api/v1/integrations/accounting/sync/${jobId}`),
+    enabled: jobId !== null,
+    refetchInterval: (query) =>
+      isSyncJobActive(query.state.data?.status) ? 2000 : false,
+  });
+}
+
+export function useSyncHistory() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["sync-history"],
+    queryFn: () => api.get<{ data: SyncJob[] }>("/api/v1/integrations/accounting/sync/history"),
+  });
+}

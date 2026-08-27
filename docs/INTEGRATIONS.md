@@ -8,33 +8,79 @@
 
 ## 1. QuickBooks Online *(Phase 2)*
 
-### 1.1 OAuth **[verify]**
+> **Verified 2026-08-27** against Intuit's OIDC discovery documents, Intuit's developer announcements, and current API guides. The full verification record — every behaviour, its source, and what breaks if it changes — lives in [PHASE_2_PLAN §2](./PHASE_2_PLAN.md). Marks below: **[V]** verified · **[C]** sources conflict, resolve in sandbox · **[S]** single source, provisional · **[design]** ours.
+>
+> **Four Phase 0 assumptions in this section were wrong and have been corrected.** They are called out inline rather than quietly edited, because the reason each was wrong is the useful part.
 
-Authorization Code flow with PKCE against Intuit's OAuth 2.0 endpoints.
+### 1.1 OAuth **[verified 2026-08-27]**
 
-| Item | Value / decision |
-| --- | --- |
-| Scopes | `com.intuit.quickbooks.accounting` (+ `openid profile email` only if we use Intuit sign-in, which V1 does **not**) |
-| Redirect URI | `{APP_URL}/api/v1/integrations/accounting/quickbooks/callback`, registered per environment |
-| Callback params | authorization `code`, `state`, and **`realmId`** — the company identifier we persist as `external_company_id` |
-| Access token lifetime | ~1 hour **[verify]** |
-| Refresh token lifetime | ~100 days, and **rotates** — a refresh may return a *new* refresh token that must be persisted, or the connection dies **[verify]** |
-| Environments | Separate sandbox and production base URLs and app credentials **[verify]** |
+Authorization Code flow against Intuit's OAuth 2.0 endpoints, as a **confidential client**.
 
-**[design]** `state` is a random 256-bit value stored in Redis for 10 minutes bound to `{organization_id, user_id, code_verifier}`. The callback rejects unknown, expired, or already-used state. Without this binding, the callback is a CSRF hole that attaches an attacker's QuickBooks company to a victim's organization.
+| Item | Value | Status |
+| --- | --- | --- |
+| Authorization endpoint | `https://appcenter.intuit.com/connect/oauth2` | **[V]** |
+| Token endpoint | `https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer` | **[V]** |
+| Revocation endpoint | `https://developer.api.intuit.com/v2/oauth2/tokens/revoke` | **[V]** |
+| Sandbox vs production | **The OAuth endpoints above are identical for both.** Only the *API* base URL and the app credentials differ | **[V]** |
+| API base URL | `sandbox-quickbooks.api.intuit.com` / `quickbooks.api.intuit.com`, path `/v3/company/{realmId}/` | **[V]** |
+| Scope | `com.intuit.quickbooks.accounting` | **[S]** |
+| Client authentication | `client_secret_post` / `client_secret_basic` | **[V]** |
+| Redirect URI | `{API_URL}/api/v1/integrations/accounting/quickbooks/callback`, registered per environment | **[design]** |
+| Callback params | `code`, `state`, and **`realmId`** — persisted as `external_company_id` | **[V]** |
+| Access token lifetime | ~1 hour | **[S]** |
+| **Reconnect URL** | **Mandatory in the developer portal since January 2026.** Ours is `{APP_URL}/settings/integrations` | **[V]** |
 
-**[design] Token refresh strategy.** A single `refresh_connection_tokens` task holds a per-connection Redis lock, refreshes when `access_token_expires_at` is within a skew window, and persists both tokens plus the new expiry in one transaction. Every provider call goes through a wrapper that refreshes-then-retries exactly once on a 401. Concurrent refreshes on a rotating-refresh-token provider will invalidate each other, so the lock is mandatory, not an optimization.
+**⚠️ CORRECTION 1 — PKCE is not advertised.** Phase 0 specified "Authorization Code flow with PKCE". Intuit's OIDC discovery document **omits `code_challenge_methods_supported` entirely**, and advertises only `client_secret_post`/`client_secret_basic` — i.e. a confidential client. We still *send* `code_challenge`/`code_verifier` (S256) because it costs nothing and positions us if Intuit adopts it, but **PKCE is not counted as a security control**. The real controls are the Redis-bound single-use `state` and client authentication. Treating an unadvertised mechanism as a control would be self-deception.
 
-A scheduled sweep refreshes connections whose refresh token is approaching expiry and marks `status = EXPIRED` with a user-facing notification when it cannot — a silently dead integration is the worst failure mode for this product.
+**⚠️ CORRECTION 2 — the refresh-token model changed (Intuit announcement, November 2025).** Phase 0 recorded "~100 days". That policy is superseded:
 
-### 1.2 Data sync **[verify]**
+| | Old | Current |
+| --- | --- | --- |
+| Maximum validity | 100 days | **5 years** |
+| Rotation | on use | **every ~24–26 hours** |
+| First expiries | — | **Oct 2028** (accounting scope) · **Feb 2027** (granular scopes) |
 
-- Reads use the Query endpoint (SQL-like `SELECT` statements) and the change-data-capture endpoint for incremental pulls. Pagination via start-position/max-results, with a documented page cap **[verify]**.
-- **Initial sync:** full pull of customers → invoices → payments, in that order (FK dependency), paged, with progress written to `sync_jobs.cursor` after each page so a crash resumes rather than restarts.
-- **Incremental sync:** cursor = last successful `provider_updated_at` watermark; pull entities changed since, minus a safety overlap window (5 minutes) to tolerate clock skew and eventual consistency. Overlap is safe because upserts are idempotent.
-- **Scheduled cadence:** every 30 minutes per connected org (configurable), plus webhook-triggered targeted syncs, plus a nightly full reconciliation that catches anything the deltas missed.
+The operational consequence is the important part: because rotation is time-based rather than only use-based, **a connection that is idle between syncs can die on its own**. Phase 2 therefore implements a proactive keep-alive sweep, not merely refresh-on-demand. Whether the superseded refresh token has a grace period is **unconfirmed and must be established in sandbox** before the refresh path is trusted.
 
-**[verify] Field mapping** — to be confirmed against the current API reference, but the expected shape:
+**✅ CORRECTION 2a — what the sandbox actually issues (observed 2026-08-27).** Correction 2 records Intuit's *announced* policy. The sandbox does not yet implement it. A live consent completed on 2026-08-26 23:57:25Z returned a refresh token expiring **2026-12-05 23:57:25Z — 101 days**, not five years:
+
+| | Announced (Correction 2) | **Observed in sandbox, 2026-08-27** |
+| --- | --- | --- |
+| Refresh-token validity | 5 years | **~101 days** |
+| Access-token validity | ~1 hour | ~1 hour (**confirms V13**, previously **[S]**) |
+
+This is consistent with the announcement rather than contrary to it: accounting-scope tokens are stated to begin expiring **Oct 2028**, so the five-year model has not reached this realm yet. **Correction 2 is not withdrawn** — it remains the direction of travel and the reason the keep-alive sweep exists.
+
+What it changes for us: **nothing in the code, and one thing in our assumptions.** No path may treat a refresh token as effectively permanent. `refresh_expiring_tokens` (`QUICKBOOKS_TOKEN_KEEPALIVE_HOURS`) is load-bearing today, not merely forward-looking — a connection left idle past ~100 days dies and requires the user to reconnect. This is an **empirical observation of one sandbox realm on one date**, not a documented Intuit guarantee, and it should be re-checked rather than relied upon.
+
+It does **not** settle the grace-period question above, which remains open: observing the *issued* lifetime says nothing about what happens to a superseded token after rotation.
+
+**[design] `state` and CSRF.** 256-bit random, stored in Redis for 10 minutes bound to `{organization_id, user_id, code_verifier}`, consumed with an atomic **`GETDEL`** — single-use by construction, with no window between read and delete for an attacker to race. The callback rejects unknown, expired, or replayed state.
+
+Without this binding the callback is a confused deputy: an attacker completes their own Intuit consent, then induces a victim's authenticated browser to hit the callback carrying the attacker's `code` and `realmId`, binding the attacker's company to the victim's organization — or the reverse.
+
+**[design] Token refresh.** A single `refresh_connection_tokens` task holds a **per-connection Redis lock**, refreshes within a skew window of expiry, and persists both tokens plus expiries in one transaction. Every provider call goes through a wrapper that refreshes-then-retries exactly once on a 401. **The lock is mandatory, not an optimization** — with a rotating refresh token, concurrent refreshes invalidate each other and permanently kill the connection.
+
+A scheduled sweep refreshes connections approaching rotation, and marks `status = EXPIRED` with a user-facing notification when it cannot. A silently dead integration is the worst failure mode this product has.
+
+### 1.2 Data sync **[verified 2026-08-27]**
+
+| Item | Value | Status |
+| --- | --- | --- |
+| `minorversion` | **≥ 75 required**; versions 1–74 retired 2025-08-01. Omitting it silently falls back to the 2014 schema | **[V]** |
+| Query pagination | `STARTPOSITION` / `MAXRESULTS`, **cap 1000** | **[V]** |
+| CDC lookback | **30 days maximum** | **[V]** |
+| Entities synced | **customers, invoices, payments — and nothing else** | **[design]** |
+
+**⚠️ CORRECTION 3 — the 30-day CDC ceiling is a correctness constraint, not a footnote.** A connection idle longer than 30 days **cannot be caught up incrementally at all**; the deltas are simply unavailable, and a naive resume would skip the gap while reporting success. Phase 2 therefore forces a full reconciliation when the connection has been idle beyond a threshold set safely below that cap.
+
+**⚠️ CORRECTION 4 — no nightly full reconciliation.** Phase 0 proposed "a nightly full reconciliation". At any scale that is a stampede across every connected organization, against a provider with a 500-request/minute per-realm ceiling. Replaced by **staggered periodic safety reconciliation**, plus the forced full resync above.
+
+- **Initial sync:** full history — customers → invoices → payments (FK order), paged at 1000, ordered by `MetaData.LastUpdatedTime` so pagination stays stable while the ledger mutates. Progress checkpointed to `sync_jobs.cursor` after **each page**, so a crash resumes rather than restarts.
+- **Incremental:** CDC, watermark = last successful `provider_updated_at` minus a 5-minute overlap for clock skew. The overlap is safe precisely because upserts are idempotent.
+- **Steady state is webhook + CDC driven**, not polling.
+
+**Field mapping** — re-confirmed against the minorversion-75 entity reference before the mapper is written:
 
 | Chase | QuickBooks Invoice |
 | --- | --- |
@@ -43,27 +89,88 @@ A scheduled sweep refreshes connections whose refresh token is approaching expir
 | `amount` | `TotalAmt` |
 | `balance` | `Balance` |
 | `issue_date` | `TxnDate` |
-| `due_date` | `DueDate` |
+| `due_date` | `DueDate` (nullable) |
 | `currency` | `CurrencyRef.value` |
 | `customer_id` | resolved from `CustomerRef.value` |
 | `provider_updated_at` | `MetaData.LastUpdatedTime` |
 
-**[design] Status derivation.** QuickBooks does not expose a single "paid/overdue" status field the way our model does; payment state is derived from `Balance` versus `TotalAmt`, and overdue-ness from `DueDate`. Our mapper computes `PAID` (balance = 0), `PARTIALLY_PAID` (0 < balance < total), `OPEN` (balance = total), plus `VOID`/`DRAFT` where the provider indicates it **[verify]**. Overdue is never stored ([DATA_MODEL §4.4](./DATA_MODEL.md)).
+**[design] Status derivation.** QuickBooks exposes no single paid/overdue field. The mapper computes `PAID` (balance = 0), `PARTIALLY_PAID` (0 < balance < total), `OPEN` (balance = total), plus `VOID`/`DRAFT` where the provider indicates it. **Overdue is never stored** ([DATA_MODEL §4.4](./DATA_MODEL.md)); a null `due_date` yields a null `days_overdue`, never `0`.
 
-**[design] Deletions.** Entities removed in QuickBooks surface through the change-data-capture feed; we set `deleted_at` and exclude them from all queries. We never hard-delete, because audit logs and sent messages reference them.
+**[design] Currency.** Stored exactly as reported, per invoice. A foreign currency is **never** a reason to reject an invoice — that would silently omit money the business is owed.
 
-### 1.3 Webhooks **[verify]**
+**[design] Deletions.** Provider-side deletions surface through CDC or webhooks; we set `deleted_at` and exclude them everywhere. We never hard-delete, because audit logs and (from Phase 5) sent messages reference them.
 
-- Intuit signs webhook payloads with an HMAC using a per-app verifier token, delivered in a signature header **[verify — exact header name, algorithm, and encoding]**. Signature verification uses a constant-time comparison against the **raw request body**, which means the FastAPI handler must read `await request.body()` before any JSON parsing middleware touches it.
-- Notifications identify *which entities changed*, not their new values. The handler therefore: verifies → persists `webhook_events` → enqueues a targeted sync for the named entity IDs → returns 200. Data always comes from an authenticated API read, never from the webhook body.
-- Resolution from `realmId` → `accounting_connections` → `organization_id` happens in the worker, not the handler.
-- Unknown or already-disconnected realms are recorded as `IGNORED` and return 200 — returning an error would cause the provider to retry a notification we will never want.
+### 1.3 Webhooks **[re-verified 2026-08-27 — format changed]**
 
-### 1.4 Rate limits and failures **[verify]**
+> **⚠️ CORRECTION 5 — the legacy webhook format is past its removal deadline.**
+> This section previously specified the legacy `eventNotifications` envelope
+> (decision QB2) with an idempotency key derived from
+> `(realmId, entity, operation, lastUpdated)` (QB3), because Intuit supplied no
+> event id. Re-verification immediately before implementation found the
+> CloudEvents migration deadline — **2026-07-31**, extended from 2026-05-15 —
+> had already passed. **QB2 and QB3 are superseded by QB2a, QB3a, and QB10.**
+> The originals are recorded struck-through in
+> [PHASE_2_PLAN §3](./PHASE_2_PLAN.md): the reason a decision turned out wrong is
+> the part worth keeping.
 
-Per-realm request-rate and concurrency limits exist and must be confirmed. **[design]** We implement: a per-realm token bucket in Redis sized below the documented limit, exponential backoff with jitter on 429/5xx (max 5 attempts), a circuit breaker that marks the connection `ERROR` and notifies the org after repeated failures, and per-page checkpointing so a partial sync is `PARTIAL`, not lost.
+| Item | Value | Status |
+| --- | --- | --- |
+| Payload format | **CloudEvents v1.0 — required.** Legacy is not implemented | **[V]** |
+| Signature header | `intuit-signature` | **[V]** |
+| Algorithm | HMAC-SHA256 over the **raw body**, key = verifier token | **[V]** |
+| Encoding | **base64** | **[V]** |
+| Idempotency key | **`event.id`** from the envelope | **[V]** |
+| Multi-company | **One request may carry events for several companies** | **[V]** |
+| Delivery | Aggregated, not real-time. Respond within **3 seconds** | **[V]** |
+| Exact field names | Sources conflict — see below | **[C]** |
+| Retry schedule | One source cites 20/30/50 minutes; another documents none | **[C]** |
 
----
+**The envelope.** `specversion`, `id`, `source`, `type`, `time`,
+`datacontenttype`, plus a realm id and an entity id.
+
+**[C] Field names are not settled.** Intuit's own CloudEvents sample app shows
+`intuitaccountid` (realm) and `intuitentityid` (entity), with `type` as
+`qbo.customer.created.v1`. A secondary migration guide shows `subject` for the
+realm and `com.intuit.quickbooks.accounting.invoice.updated` for `type`, while
+explicitly disclaiming its own accuracy. Object-vs-array is likewise ambiguous.
+
+The parser **accepts both shapes** and logs which one arrived. A few extra lines
+inside one isolated function buys immunity from the failure mode that matters: a
+parser that silently drops every event because a field is spelled differently
+than the docs implied. Live sandbox delivery settles it.
+
+- Verification uses `hmac.compare_digest` against the **raw request body**, so
+  the handler reads `await request.body()` before anything parses it — then
+  parses **those same bytes**. (Phase 1 finding F9: a vendor helper may return
+  `None` rather than the payload.)
+- Notifications identify *which entities changed*, never their values. The
+  handler verifies → records `webhook_events` → enqueues → returns 200.
+  **Data always comes from an authenticated API read, never from the webhook
+  body** — otherwise a leaked verifier token would let an attacker rewrite a
+  ledger, defeating invariant I1.
+- **Each event is routed on its own realm** (QB10). Assuming one realm per
+  delivery would misroute another tenant's notification.
+- `realmId` → `accounting_connections` → `organization_id` resolution happens in
+  the **worker**, not the handler.
+- Unknown or disconnected realms are recorded `IGNORED` and return 200 — an error
+  would make Intuit retry a notification we will never want.
+
+**[design] Idempotency (QB3a).** `event.id` is a provider-supplied UUID written
+straight to `webhook_events.external_event_id`. Phase 1's
+`U (provider, external_event_id)` then does exactly what it was built for — no
+derived tuple, and no sandbox question gating whether it can be trusted.
+
+### 1.4 Rate limits and failures **[verified 2026-08-27]**
+
+| Item | Value | Status |
+| --- | --- | --- |
+| Per-realm request rate | **500 requests/minute** | **[V]** |
+| Batch endpoint | 120 requests/minute/realm (since 2025-10-31) | **[V]** |
+| Concurrency | **Sources disagree: 10 vs 40** | **[C]** |
+
+We take **10** — correct under either reading, and being slower is strictly better than being throttled.
+
+**[design]** A per-realm Redis token bucket sized below the documented limit; exponential backoff **with jitter** on 429/5xx (max 5 attempts, honouring `Retry-After`); a circuit breaker that marks the connection `ERROR` and notifies the organization after repeated failures; and per-page checkpointing so a partial sync is **`PARTIAL`, not lost**. Jitter is not decoration: without it, a provider outage makes every failed task retry in the same instant.
 
 ## 2. Xero — architecture only, not implemented *(post-V1)*
 

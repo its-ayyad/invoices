@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import text
 
 from chase.main import PUBLIC_ROUTE_PATHS
-from chase.models import PHASE_1_TABLES
+from chase.models import EXPECTED_TABLES, PHASE_1_TABLES, PHASE_2_TABLES
 from tests.conftest import TEST_DB_NAME, owner_engine
 from tests.routes import AUTHN_DEPENDENCIES, iter_routes
 
@@ -28,14 +28,19 @@ REPO_ROOT = API_ROOT.parents[1]
 # ---------------------------------------------------------------------------
 
 
-def test_the_database_contains_exactly_the_six_phase_1_tables() -> None:
+def test_the_database_contains_exactly_the_expected_tables() -> None:
     """**Exit criterion.** Nothing borrowed from a later phase.
 
-    Phase 1 creates six tables. `subscriptions`, `customers`, `invoices`,
-    `payments`, `conversations`, `messages`, `ai_recommendations`,
-    `collection_actions`, `payment_promises`, `disputes`, `notifications`, and
-    `sync_jobs` arrive with the phases that use them -- creating them early
-    produces columns nobody writes and a schema nobody can reason about.
+    Phase 1 created six tables; Phase 2 adds five. `subscriptions`,
+    `email_connections`, `conversations`, `messages`, `ai_recommendations`,
+    `collection_actions`, `payment_promises`, `disputes`, and `notifications`
+    still do not exist -- they arrive with the phases that use them, because
+    creating them early produces columns nobody writes and a schema nobody can
+    reason about.
+
+    This assertion fails on anything EXTRA as well as anything missing, which is
+    what enforces the incremental-migration rule (plan C1) rather than merely
+    stating it.
     """
     engine = owner_engine()
     with engine.connect() as connection:
@@ -53,10 +58,11 @@ def test_the_database_contains_exactly_the_six_phase_1_tables() -> None:
     # Alembic's bookkeeping table is not part of the data model.
     tables.discard("alembic_version")
 
-    assert tables == set(PHASE_1_TABLES), (
-        f"unexpected tables: {sorted(tables - set(PHASE_1_TABLES))}; "
-        f"missing tables: {sorted(set(PHASE_1_TABLES) - tables)}"
+    assert tables == set(EXPECTED_TABLES), (
+        f"unexpected tables: {sorted(tables - set(EXPECTED_TABLES))}; "
+        f"missing tables: {sorted(set(EXPECTED_TABLES) - tables)}"
     )
+    assert PHASE_1_TABLES < EXPECTED_TABLES and PHASE_2_TABLES < EXPECTED_TABLES
 
 
 def test_the_v1_auto_send_check_constraint_exists() -> None:

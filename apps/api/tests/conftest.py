@@ -62,6 +62,17 @@ def _configure_test_environment() -> None:
     os.environ["CLERK_AUTHORIZED_PARTIES"] = TEST_AUTHORIZED_PARTY
     os.environ["CLERK_WEBHOOK_SECRET"] = "whsec_" + "d" * 32
     os.environ["APP_SECRET"] = "dGVzdC1hcHAtc2VjcmV0LWZvci1jaGFzZS10ZXN0cy0wMDAwMDA="
+    # base64 of the 32 ASCII bytes `chase-test-encryption-key-32byte`. A real
+    # AES-256 key, so provider tokens are encrypted for real in the suite -- the
+    # value is simply not a secret, which is the point.
+    #
+    # Set here rather than left to `.env`, because `.env` is gitignored: without
+    # this line the suite silently borrows the developer's generated key and
+    # passes, then fails on any machine that has never run `make bootstrap` --
+    # every fresh clone, and CI. The failure surfaces far from its cause, as a
+    # QuickBooks callback redirecting to `?status=failed` (`ENCRYPTION_KEY is not
+    # set`, raised deep inside token storage) plus ~17 cascading failures.
+    os.environ["ENCRYPTION_KEY"] = "Y2hhc2UtdGVzdC1lbmNyeXB0aW9uLWtleS0zMmJ5dGU="
     os.environ["EMAIL_PROVIDER"] = "console"
     # Effectively off. Rate limiting has its own tests; leaving production limits
     # on would make an unrelated test flake the moment the suite grows.
@@ -340,6 +351,17 @@ async def app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Any]:
         task_module.send_invitation_email, "delay", _record("send_invitation_email")
     )
     monkeypatch.setattr(task_module.process_clerk_event, "delay", _record("process_clerk_event"))
+
+    # Phase 2 tasks. Without these the real `.delay` reaches the live Redis
+    # broker -- which SUCCEEDS silently in this environment, so the test sees no
+    # error and simply records nothing. A missing recorder here looks exactly
+    # like a handler that never enqueued.
+    from chase.workers import sync_tasks
+
+    monkeypatch.setattr(
+        sync_tasks.process_quickbooks_event, "delay", _record("process_quickbooks_event")
+    )
+    monkeypatch.setattr(sync_tasks.run_accounting_sync, "delay", _record("run_accounting_sync"))
 
     application = create_app(settings)
     application.state.redis = create_redis(settings.redis_url)

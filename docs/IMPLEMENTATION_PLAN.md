@@ -1,6 +1,8 @@
 # Chase — Implementation Plan
 
-> Status: **Phase 1 complete.** Foundation implemented, tested, and running; see "Phase 1 — build findings" for what the build changed about this document.
+> Status: **Phase 1 complete and merged. Phase 2 approved, not yet implemented.**
+> Phase 1: see "Phase 1 — build findings" for what the build changed about this document.
+> Phase 2: the approved plan lives in [PHASE_2_PLAN](./PHASE_2_PLAN.md); the section below is the summary.
 > Strategy: **MVP-first.** The phase sequence below is ordered so that the smallest shippable version of the product — connect QuickBooks, see your receivables, get a defensible recommendation, approve a draft, send it from your own Gmail — is feature-complete at the end of Phase 5. Everything after that is expansion.
 > Each phase has **exit criteria** that are checkable, not aspirational. A phase is not done when the code exists; it is done when its criteria pass.
 
@@ -47,7 +49,7 @@ The MVP is exactly these eleven capabilities. Nothing else ships in it.
 ```
 0  Architecture ✅
 1  Foundation ✅ ────────┐
-2  QuickBooks            │
+2  QuickBooks  ← approved │
 3  Core product          ├─ MVP
 4  Policy + AI           │
 5  Gmail (send/draft) ───┘
@@ -326,7 +328,22 @@ Recorded per the standing rule: *a pin without a reason is a pin nobody can safe
 
 ---
 
-## Phase 2 — QuickBooks
+## Phase 2 — QuickBooks *(approved 2026-08-27)*
+
+> **The authoritative plan is [PHASE_2_PLAN](./PHASE_2_PLAN.md).** It carries the full
+> verification record (every QuickBooks behaviour, its source, and what breaks if it
+> changes), the approved decisions QB1–QB9, the implementation order, and the blockers.
+> What follows is the summary; where the two differ, PHASE_2_PLAN wins.
+
+**Four Phase 0 assumptions were found wrong during verification** and are corrected in
+[INTEGRATIONS §1](./INTEGRATIONS.md): PKCE is not advertised by Intuit; the refresh-token
+policy changed in Nov 2025 (5-year max, rotating every ~24–26h, not 100 days); CDC has a
+hard 30-day lookback ceiling that makes idle connections a correctness problem; and the
+proposed nightly full reconciliation is replaced by staggered periodic reconciliation.
+
+**Scope is exactly three entities — customers, invoices, payments.** No expenses, vendors,
+bills, payroll, inventory, or estimates: none of them is needed to decide whether an
+invoice is overdue, and each would be a permanent maintenance obligation.
 
 **Build**
 - `AccountingProvider` protocol, canonical raw models, provider registry, QBO adapter + mapper. The lint rule forbidding imports of `providers.accounting.quickbooks` outside `providers/accounting/` lands with it.
@@ -710,6 +727,30 @@ Everything in [ARCHITECTURE](./ARCHITECTURE.md) §2 (invariants I1–I3), §3.2 
 | ~~D8~~ | ~~PostgreSQL 18 vs 16~~ | **Decided: 18, pinned `postgres:18.6`**, with no 18-only feature dependency (C8) | ✅ |
 
 No Phase 1 blockers remain. D2–D6 sit behind existing seams and can be decided in-phase without rework.
+
+### Phase 2 decisions — QB1–QB9, all approved 2026-08-27
+
+Numbered **QB**-prefixed deliberately: the D1–D8 above are global open decisions and the
+numbering would otherwise collide. Full rationale in [PHASE_2_PLAN §3](./PHASE_2_PLAN.md).
+
+| # | Decision |
+| --- | --- |
+| QB1 | Send PKCE, but rely on Redis-bound single-use OAuth `state` + client authentication as the real control — PKCE is **not advertised** by Intuit |
+| ~~QB2~~ | ~~Legacy webhook format for V1~~ — **SUPERSEDED 2026-08-27**: the legacy format's migration deadline (2026-07-31) had already passed when implementation began |
+| ~~QB3~~ | ~~Derived webhook idempotency key~~ — **SUPERSEDED 2026-08-27**: obsolete, and favourably. CloudEvents supplies a real `event.id` |
+| QB4 | Per-realm concurrency **10** (sources conflict 10 vs 40; conservative side is correct either way) |
+| QB5 | Proactive refresh / keep-alive for rotating refresh tokens, subject to sandbox verification |
+| QB6 | Reconnect URL = `{APP_URL}/settings/integrations` (mandatory since Jan 2026) |
+| QB7 | Do **not** persist raw QuickBooks JSON in Phase 2 |
+| QB8 | Store invoice currency exactly as reported; never reject a foreign currency |
+| QB9 | Pin `minorversion=75`, **re-verified immediately before implementation** |
+| QB2a | **CloudEvents v1.0 only.** The deprecated legacy format is not implemented at all |
+| QB3a | **`event.id` is the idempotency key**, stored in the existing `webhook_events.external_event_id` |
+| QB10 | **One request may carry events for several companies**; each is routed independently |
+
+Product decisions: full history on initial sync, not a recent window · customers/invoices/payments
+only · webhook + CDC driven steady state · **no** nightly full reconciliation for every org ·
+simple integration UI · no AI, Gmail, Stripe, mobile, or collection logic in Phase 2.
 
 ### Consequences of D1 and D7, recorded
 

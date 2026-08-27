@@ -95,10 +95,11 @@ export default function OnboardingPage() {
         </form>
       </Card>
 
-      <Card className="mt-4 opacity-60">
-        <CardTitle>Connect QuickBooks</CardTitle>
+      <Card className="mt-4">
+        <CardTitle>Next: connect QuickBooks</CardTitle>
         <CardDescription className="mt-2">
-          Arrives in the next phase. Until then, the dashboard runs on seeded data.
+          Once your organization exists, Chase imports your customers, invoices, and payments
+          from QuickBooks. You will never type an invoice into Chase.
         </CardDescription>
       </Card>
     </div>

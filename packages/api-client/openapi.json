@@ -17,6 +17,85 @@
         "title": "AcceptInvitationRequest",
         "type": "object"
       },
+      "AccountingConnectionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "connected_at": {
+            "format": "date-time",
+            "title": "Connected At",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/SyncCountsResponse"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/AccountingProviderName"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ConnectionStatus"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "status",
+          "company_name",
+          "connected_at",
+          "last_synced_at",
+          "last_error",
+          "counts"
+        ],
+        "title": "AccountingConnectionResponse",
+        "type": "object"
+      },
+      "AccountingProviderName": {
+        "description": "``XERO`` is reserved, not implemented.\n\nThe value exists so a second adapter needs no ``ALTER TYPE`` migration --\nthe same reasoning that created all four webhook providers in Phase 1 (C11).\nNo Xero code is written in V1.",
+        "enum": [
+          "QUICKBOOKS",
+          "XERO"
+        ],
+        "title": "AccountingProviderName",
+        "type": "string"
+      },
       "ActorType": {
         "description": "Who performed an audited action.",
         "enum": [
@@ -143,6 +222,33 @@
         ],
         "title": "AuditLogResponse",
         "type": "object"
+      },
+      "ConnectResponse": {
+        "additionalProperties": false,
+        "description": "The URL the browser is sent to for consent.",
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_url"
+        ],
+        "title": "ConnectResponse",
+        "type": "object"
+      },
+      "ConnectionStatus": {
+        "description": "``EXPIRED`` and ``ERROR`` are distinct on purpose.\n\nEXPIRED means the credential died and the user must reconnect. ERROR means\nthe provider is failing and we backed off. Collapsing them would tell a user\nto re-authorise when the real problem was a provider outage.",
+        "enum": [
+          "CONNECTED",
+          "EXPIRED",
+          "REVOKED",
+          "ERROR",
+          "DISCONNECTED"
+        ],
+        "title": "ConnectionStatus",
+        "type": "string"
       },
       "CreateInvitationRequest": {
         "additionalProperties": false,
@@ -348,6 +454,31 @@
           "status"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "IntegrationsStatusResponse": {
+        "additionalProperties": false,
+        "description": "What `/settings/integrations` renders.\n\n`email` is declared now and always None: Gmail is Phase 5. Declaring it\nkeeps the client contract stable so the UI needs no reshaping later.",
+        "properties": {
+          "accounting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountingConnectionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "title": "Email",
+            "type": "null"
+          }
+        },
+        "required": [
+          "accounting"
+        ],
+        "title": "IntegrationsStatusResponse",
         "type": "object"
       },
       "InvitationListResponse": {
@@ -701,6 +832,161 @@
         "title": "ReadinessResponse",
         "type": "object"
       },
+      "SyncCountsResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "customers": {
+            "title": "Customers",
+            "type": "integer"
+          },
+          "invoices": {
+            "title": "Invoices",
+            "type": "integer"
+          },
+          "payments": {
+            "title": "Payments",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "customers",
+          "invoices",
+          "payments"
+        ],
+        "title": "SyncCountsResponse",
+        "type": "object"
+      },
+      "SyncJobListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/SyncJobResponse"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "SyncJobListResponse",
+        "type": "object"
+      },
+      "SyncJobResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "forced_full": {
+            "title": "Forced Full",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "records_synced": {
+            "title": "Records Synced",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/SyncScope"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SyncStatus"
+          }
+        },
+        "required": [
+          "id",
+          "scope",
+          "status",
+          "records_synced",
+          "forced_full",
+          "error",
+          "started_at",
+          "finished_at",
+          "created_at"
+        ],
+        "title": "SyncJobResponse",
+        "type": "object"
+      },
+      "SyncScope": {
+        "description": "``MESSAGES`` is reserved for Phase 5's email sync.",
+        "enum": [
+          "FULL",
+          "CUSTOMERS",
+          "INVOICES",
+          "PAYMENTS",
+          "MESSAGES"
+        ],
+        "title": "SyncScope",
+        "type": "string"
+      },
+      "SyncStatus": {
+        "description": "``PARTIAL`` is the difference between \"retry the rest\" and \"start over\".\n\nA run that fetched some pages and then hit a 429 has done real, checkpointed\nwork. Calling that FAILED would throw it away.",
+        "enum": [
+          "QUEUED",
+          "RUNNING",
+          "SUCCEEDED",
+          "PARTIAL",
+          "FAILED"
+        ],
+        "title": "SyncStatus",
+        "type": "string"
+      },
+      "TriggerSyncRequest": {
+        "additionalProperties": false,
+        "description": "`full=true` forces a complete re-import rather than an incremental pass.\n\nExposed because a user who suspects Chase is out of step with QuickBooks\nneeds a way to force reconciliation without waiting for the idle-window\ntrigger.",
+        "properties": {
+          "full": {
+            "default": false,
+            "title": "Full",
+            "type": "boolean"
+          }
+        },
+        "title": "TriggerSyncRequest",
+        "type": "object"
+      },
       "UpdateMembershipRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1020,6 +1306,338 @@
         "summary": "Audit log for the caller's organization [ADMIN]",
         "tags": [
           "audit"
+        ]
+      }
+    },
+    "/api/v1/integrations": {
+      "get": {
+        "operationId": "get_integrations_api_v1_integrations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationsStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Connection status for accounting and email",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/accounting/disconnect": {
+      "post": {
+        "operationId": "disconnect_accounting_api_v1_integrations_accounting_disconnect_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Disconnect the accounting provider [ADMIN]",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/accounting/quickbooks/connect": {
+      "post": {
+        "operationId": "connect_quickbooks_api_v1_integrations_accounting_quickbooks_connect_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Already connected"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Begin QuickBooks authorization [ADMIN]",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/accounting/sync": {
+      "post": {
+        "description": "Enqueue a sync and return its job id.\n\n**Sync is always a job, never a request** (ARCHITECTURE 7). A full ledger\nimport takes minutes; an HTTP request that waited for one would be a timeout\nwith extra steps. The client polls `sync/{job_id}`.",
+        "operationId": "trigger_sync_api_v1_integrations_accounting_sync_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerSyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "summary": "Trigger a synchronization [ADMIN]",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/accounting/sync/history": {
+      "get": {
+        "operationId": "get_sync_history_api_v1_integrations_accounting_sync_history_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncJobListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Recent synchronization history",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
+    "/api/v1/integrations/accounting/sync/{job_id}": {
+      "get": {
+        "operationId": "get_sync_job_api_v1_integrations_accounting_sync__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncJobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One synchronization job",
+        "tags": [
+          "integrations"
         ]
       }
     },
