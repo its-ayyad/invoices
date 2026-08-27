@@ -130,10 +130,10 @@ POST   /invitations/accept       token; requires an authenticated Clerk session 
 
 ### Invoices — `/api/v1/invoices`
 ```
-GET    /            ?status=all|overdue|due_soon|paid|promised|disputed
-                    &customer_id&search&min_amount&sort&limit&cursor
-GET    /summary     dashboard aggregates (outstanding, overdue, due_this_week,
-                    recovered_this_month, actions_pending, time_saved_minutes)
+GET    /            ?status=all|open|overdue|due_soon|paid|no_due_date|promised|disputed
+                    &customer_id&search&min_amount&currency&sort&limit&cursor
+GET    /summary     dashboard aggregates (outstanding, overdue, due_soon, counts)
+GET    /aging       overdue split into 1-30 / 31-60 / 61-90 / 90+ / no-due-date
 GET    /{id}        invoice + customer + balance + derived days_overdue
 GET    /{id}/timeline   merged messages, payments, recommendations, actions, audit
 GET    /{id}/recommendation   current PENDING_REVIEW recommendation, if any
@@ -145,6 +145,12 @@ Invoices are **read-only** with respect to financial fields. There is deliberate
 
 `due_date` and the derived `days_overdue` are both **nullable in every invoice response**, and clients must render `null` as "no due date on record" rather than coercing it to a number. `?status=overdue` never returns an invoice with a null due date. See [DATA_MODEL §4.4](./DATA_MODEL.md) and [AI.md §2.1](./AI.md).
 
+**`GET /aging` — added in Phase 3.** Aging is a separate route rather than a field on `/summary` because it is a five-way breakdown per currency, it is requested by one screen section rather than by every consumer of the summary, and folding it in would make the dashboard's headline query pay for a breakdown most callers discard. The fifth bucket is **no due date**, which is never folded into 1–30: such an invoice is not overdue at all, and merging it would state that it is. Buckets sum exactly to the `overdue` figure on `/summary`; that identity is asserted by test. See [PHASE_3_PLAN §3.4](./PHASE_3_PLAN.md).
+
+**`/summary` fields, corrected in Phase 3.** This route was originally specified as returning `due_this_week`, `recovered_this_month`, `actions_pending`, and `time_saved_minutes`. The last three depend on the `actions`, `ai_recommendations`, and `messages` tables, none of which exist before Phase 4/5. They are **omitted from the response** until the data exists rather than returned as `0` — a zero here asserts "you recovered nothing this month", which is a different and false claim. `due_this_week` is named `due_soon` and its window is `COLLECTION_DUE_SOON_DAYS`, because a fixed week is a policy assumption a business with 7-day terms does not share.
+
+**Money is per currency, everywhere.** `/summary` and `/aging` return a **list** of `{currency, amount}` rather than a scalar. Chase never sums across currencies and never converts — there is no exchange-rate source, no rate-date policy, and a silently converted total is one the user cannot reconcile against their own accounts. See [PHASE_3_PLAN §7.3](./PHASE_3_PLAN.md).
+
 ### Customers — `/api/v1/customers`
 ```
 GET    /            ?search&risk&sort&limit&cursor
@@ -155,10 +161,24 @@ GET    /{id}/timeline
 PATCH  /{id}        override contact email only (provider data is otherwise read-only)
 ```
 
+`average_payment_delay_days`, `payment_delay_stddev_days`, and `payment_reliability_score` are **`null` below 3 completed invoices** — all three, not just the score. Clients render that as "not enough payment history yet" and must never substitute `0`, a dash, or a neutral score: `null` is the signal that policy rule P8b applies instead of P8 ([AI.md §2.1](./AI.md)). Any sort over these fields places `null` **last** in both directions.
+
+Cached totals (`total_invoiced`, `total_outstanding`, `relationship_value`) are single-valued columns and are computed **in the organization's currency only**, disclosed by an accompanying `totals_currency`. A customer invoiced in several currencies gets a per-currency breakdown from live invoice rows on the detail route; the cached figure is a subset and is labelled as one.
+
 ### Payments — `/api/v1/payments`
 ```
 GET    /            ?invoice_id&customer_id&since&limit&cursor
 ```
+
+### Receivables — `/api/v1/receivables`
+```
+GET    /attention   ranked shortlist of invoices needing collection action
+                    ?limit  (default 10)
+```
+
+**Added in Phase 3.** The "Needs Attention" feed: collectable invoices ranked by `balance × age_weight`, a deterministic function of stored columns only. It is **not** under `/invoices` because it is a ranking rather than a filtered view of the ledger, and because Phase 4 replaces its ranker with the AI decision engine — at which point `/recommendations` becomes the Action Center feed and this route's ordering changes without its shape changing.
+
+Each row carries its reason as **structured data** (`{days_overdue, balance, currency}`), never a prose string assembled server-side. The client composes the sentence, so the explanation stays localisable and the server stays free of presentation. There is no AI, no model call, and no stored recommendation behind this route in Phase 3. See [PHASE_3_PLAN §2](./PHASE_3_PLAN.md).
 
 ### Recommendations — `/api/v1/recommendations`
 ```

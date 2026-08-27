@@ -12,7 +12,7 @@ from chase.api.v1.deps import (
     SettingsDep,
     enforce_api_rate_limit,
 )
-from chase.core.pagination import Cursor, decode_cursor, encode_cursor
+from chase.core.pagination import AUDIT_SORT, Cursor, cursor_key, decode_cursor, encode_cursor
 from chase.schemas.base import ErrorResponse
 from chase.schemas.identity import AuditLogPageResponse, AuditLogResponse
 
@@ -46,7 +46,9 @@ async def list_audit_logs(
     its own history.
     """
     secret = settings.app_secret.get_secret_value()
-    decoded: Cursor | None = decode_cursor(cursor, secret) if cursor else None
+    decoded: Cursor | None = (
+        decode_cursor(cursor, secret, expected_sort=AUDIT_SORT) if cursor else None
+    )
 
     rows, has_more = await repository.list_page(
         actor.require_organization_id,
@@ -59,7 +61,9 @@ async def list_audit_logs(
     next_cursor = None
     if has_more and rows:
         last = rows[-1]
-        next_cursor = encode_cursor(Cursor(created_at=last.created_at, id=last.id), secret)
+        next_cursor = encode_cursor(
+            Cursor(sort=AUDIT_SORT, key=cursor_key(last.created_at), id=last.id), secret
+        )
 
     return AuditLogPageResponse(
         data=[

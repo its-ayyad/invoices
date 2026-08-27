@@ -369,7 +369,20 @@ invoice is overdue, and each would be a permanent maintenance obligation.
 
 ---
 
-## Phase 3 — Core product
+## Phase 3 — Core product *(planned 2026-08-27)*
+
+> **The authoritative plan is [PHASE_3_PLAN](./PHASE_3_PLAN.md).** It carries the exact
+> formula, source, null behaviour, currency behaviour, and isolation requirement for every
+> metric, the repository and query design, the cursor change, and seventeen exit criteria.
+> What follows is the summary; where the two differ, PHASE_3_PLAN wins.
+>
+> **Three deviations from the summary below, decided during inspection:**
+> *Invoice detail ships without a timeline* — messages, recommendations, and actions are all
+> Phase 4/5 tables, and a timeline containing only payments is a payment list under a better
+> name. *No collection-activity facts of any kind* — nothing customer-facing has ever been
+> recorded, so "last contacted" is not rendered at all rather than rendered as "never".
+> *The onboarding flow is not re-opened* — it was completed in Phases 1–2 and the dashboard
+> is simply its new destination.
 
 **Build**
 - `InvoiceService`, `CustomerService`; list/filter/detail endpoints; cursor pagination; `/invoices/summary`.

@@ -9,6 +9,7 @@ asks for. The absence here is documentation; the grant is the enforcement.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Select, select, tuple_
@@ -64,8 +65,11 @@ class AuditLogRepository:
             # constant, silently returning the whole table. PostgreSQL evaluates
             # this as a real row-wise comparison, which is also what lets the
             # (created_at, id) index serve it.
+            # `cursor.key` is this log's `created_at`, rendered by `cursor_key`.
+            # NOT NULL on this table, so there is no null block to handle.
+            anchor = datetime.fromisoformat(cursor.key or "")
             statement = statement.where(
-                tuple_(AuditLog.created_at, AuditLog.id) < (cursor.created_at, cursor.id)
+                tuple_(AuditLog.created_at, AuditLog.id) < (anchor, cursor.id)
             )
 
         statement = statement.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(

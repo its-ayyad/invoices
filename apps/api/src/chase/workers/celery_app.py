@@ -27,7 +27,11 @@ celery_app = Celery(
     "chase",
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
-    include=["chase.workers.tasks", "chase.workers.sync_tasks"],
+    include=[
+        "chase.workers.tasks",
+        "chase.workers.sync_tasks",
+        "chase.workers.metrics_tasks",
+    ],
 )
 
 celery_app.conf.update(

@@ -220,6 +220,7 @@ def run_accounting_sync(
                 job = service.start_job(connection, scope=SyncScope.FULL, forced_full=forced_full)
             outcome: SyncOutcome = service.run(job, connection, ctx)
             service.finish_job(job, outcome)
+            _enqueue_metrics_recompute(session, connection.organization_id, job)
             return str(outcome.status.value)
     finally:
         # Release only our own lock. A blind DELETE could drop a lock a *later*
@@ -228,6 +229,36 @@ def run_accounting_sync(
             redis.delete(lock_key)
         finally:
             redis.close()
+
+
+def _enqueue_metrics_recompute(session: Any, organization_id: uuid.UUID, job: Any) -> None:
+    """Refresh the behavioural cache for customers this run actually touched.
+
+    Scoped to what moved rather than the whole ledger: the recompute should
+    cost what the sync cost, not what the organization is worth.
+
+    Best-effort. A sync that imported correctly has done its job; failing it
+    because a derived cache could not be refreshed would turn a cosmetic
+    staleness into a lost import, and `metrics_computed_at` already makes the
+    staleness visible.
+    """
+    from chase.repositories.metrics import MetricsRepository
+    from chase.workers.metrics_tasks import recompute_customer_metrics
+
+    if job.started_at is None:
+        return
+    try:
+        touched = MetricsRepository(session).customer_ids_with_activity(
+            organization_id, since=job.started_at
+        )
+        if not touched:
+            return
+        recompute_customer_metrics.delay(
+            organization_id=str(organization_id),
+            customer_ids=[str(value) for value in touched],
+        )
+    except Exception as exc:  # a stale cache must not fail a good import
+        log.warning("metrics.enqueue_failed", error=type(exc).__name__)
 
 
 @celery_app.task(name="chase.workers.sync_tasks.refresh_expiring_tokens", bind=True)

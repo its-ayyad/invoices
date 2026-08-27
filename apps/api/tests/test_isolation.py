@@ -12,6 +12,7 @@ UUIDs into an enumeration oracle.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -48,6 +49,18 @@ COVERED_ROUTES: dict[str, str] = {
     # The only Phase 2 endpoint taking a resource id, so the only one that can
     # be aimed at another tenant's row.
     "GET /api/v1/integrations/accounting/sync/{job_id}": "cross_tenant",
+    # Phase 3. The aggregates matter most here: a `GROUP BY` that lost its
+    # org filter returns a cross-tenant total with no row to inspect and
+    # notice is wrong, so they are covered as carefully as the id routes.
+    "GET /api/v1/invoices": "scoped_listing",
+    "GET /api/v1/invoices/summary": "scoped_listing",
+    "GET /api/v1/invoices/aging": "scoped_listing",
+    "GET /api/v1/invoices/{invoice_id}": "cross_tenant",
+    "GET /api/v1/customers": "scoped_listing",
+    "GET /api/v1/customers/{customer_id}": "cross_tenant",
+    "GET /api/v1/customers/{customer_id}/invoices": "cross_tenant",
+    "GET /api/v1/customers/{customer_id}/payments": "cross_tenant",
+    "GET /api/v1/receivables/attention": "scoped_listing",
 }
 
 
@@ -474,3 +487,160 @@ async def test_org_b_cannot_read_org_a_sync_job(
         )
     ).json()
     assert history_b["data"] == []
+
+
+# --- Phase 3: receivables ----------------------------------------------------
+
+
+def seed_ledger(organization_id: str, *, tag: str, amount: str = "1000.00") -> dict[str, str]:
+    """One customer, one overdue invoice, one payment -- as the owner role.
+
+    Raw SQL rather than the sync pipeline: this suite is about isolation, and
+    routing fixtures through OAuth would make these tests fail for reasons that
+    have nothing to do with tenancy.
+    """
+    import uuid as _uuid
+
+    customer_id = str(_uuid.uuid4())
+    invoice_id = str(_uuid.uuid4())
+    payment_id = str(_uuid.uuid4())
+
+    engine = owner_engine()
+    with engine.connect() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO customers (id, organization_id, provider, external_id, name,"
+                " currency) VALUES (:cid, :oid, 'QUICKBOOKS', :ext, :name, 'USD')"
+            ),
+            {
+                "cid": customer_id,
+                "oid": organization_id,
+                "ext": f"cust-{tag}",
+                "name": f"Cust {tag}",
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO invoices (id, organization_id, customer_id, provider, external_id,"
+                " invoice_number, amount, balance, currency, issue_date, due_date, status)"
+                " VALUES (:iid, :oid, :cid, 'QUICKBOOKS', :ext, :num, :amt, :amt, 'USD',"
+                " CURRENT_DATE - 60, CURRENT_DATE - 30, 'OPEN')"
+            ),
+            {
+                "iid": invoice_id,
+                "oid": organization_id,
+                "cid": customer_id,
+                "ext": f"inv-{tag}",
+                "num": f"INV-{tag}",
+                "amt": amount,
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO payments (id, organization_id, customer_id, invoice_id, provider,"
+                " external_id, amount, currency, paid_at)"
+                " VALUES (:pid, :oid, :cid, :iid, 'QUICKBOOKS', :ext, '10.00', 'USD', now())"
+            ),
+            {
+                "pid": payment_id,
+                "oid": organization_id,
+                "cid": customer_id,
+                "iid": invoice_id,
+                "ext": f"pay-{tag}",
+            },
+        )
+        connection.commit()
+    engine.dispose()
+    return {"customer_id": customer_id, "invoice_id": invoice_id, "payment_id": payment_id}
+
+
+@pytest.fixture
+def two_ledgers(two_orgs: dict[str, Any]) -> dict[str, Any]:
+    """Both organizations hold real, differently-sized receivables."""
+    return {
+        **two_orgs,
+        "a": seed_ledger(two_orgs["org_a"]["id"], tag="a", amount="1000.00"),
+        "b": seed_ledger(two_orgs["org_b"]["id"], tag="b", amount="7777.00"),
+    }
+
+
+async def test_invoice_list_shows_only_your_own(client: Any, two_ledgers: dict[str, Any]) -> None:
+    page_a = (await client.get("/api/v1/invoices", headers=auth(two_ledgers["token_a"]))).json()
+    ids = {row["id"] for row in page_a["data"]}
+
+    assert two_ledgers["a"]["invoice_id"] in ids
+    assert two_ledgers["b"]["invoice_id"] not in ids, "org A must not see org B's invoices"
+
+
+async def test_summary_never_totals_another_org(client: Any, two_ledgers: dict[str, Any]) -> None:
+    """**The aggregate case.**
+
+    A `GROUP BY` that lost its organization filter returns a plausible-looking
+    total with no row to inspect and notice is wrong. Org A's outstanding must
+    be exactly its own invoice, never the sum of both.
+    """
+    body = (
+        await client.get("/api/v1/invoices/summary", headers=auth(two_ledgers["token_a"]))
+    ).json()
+    usd = next(row for row in body["currencies"] if row["currency"] == "USD")
+
+    assert Decimal(usd["outstanding"]) == Decimal("1000.00")
+    assert Decimal(usd["overdue"]) == Decimal("1000.00")
+    assert Decimal(usd["outstanding"]) != Decimal("8777.00"), "cross-tenant sum leaked"
+
+
+async def test_aging_never_totals_another_org(client: Any, two_ledgers: dict[str, Any]) -> None:
+    body = (await client.get("/api/v1/invoices/aging", headers=auth(two_ledgers["token_a"]))).json()
+    usd = next(row for row in body["currencies"] if row["currency"] == "USD")
+    # Seeded 30 days past due, so it belongs to the first bucket.
+    bucket = next(b for b in usd["buckets"] if b["bucket"] == "1_30")
+
+    assert Decimal(bucket["amount"]) == Decimal("1000.00")
+    assert bucket["count"] == 1
+
+
+async def test_org_b_cannot_read_org_a_invoice(client: Any, two_ledgers: dict[str, Any]) -> None:
+    stolen = await client.get(
+        f"/api/v1/invoices/{two_ledgers['a']['invoice_id']}",
+        headers=auth(two_ledgers["token_b"]),
+    )
+    assert stolen.status_code == 404, "must be 404, never 403 -- no enumeration oracle"
+
+
+async def test_customer_list_shows_only_your_own(client: Any, two_ledgers: dict[str, Any]) -> None:
+    page_a = (await client.get("/api/v1/customers", headers=auth(two_ledgers["token_a"]))).json()
+    ids = {row["id"] for row in page_a["data"]}
+
+    assert two_ledgers["a"]["customer_id"] in ids
+    assert two_ledgers["b"]["customer_id"] not in ids
+
+
+async def test_org_b_cannot_read_org_a_customer(client: Any, two_ledgers: dict[str, Any]) -> None:
+    for suffix in ("", "/invoices", "/payments"):
+        stolen = await client.get(
+            f"/api/v1/customers/{two_ledgers['a']['customer_id']}{suffix}",
+            headers=auth(two_ledgers["token_b"]),
+        )
+        assert stolen.status_code == 404, f"{suffix or '/'} leaked another org's customer"
+
+
+async def test_attention_shows_only_your_own(client: Any, two_ledgers: dict[str, Any]) -> None:
+    body = (
+        await client.get("/api/v1/receivables/attention", headers=auth(two_ledgers["token_a"]))
+    ).json()
+    ids = {item["invoice"]["id"] for item in body["data"]}
+
+    assert two_ledgers["a"]["invoice_id"] in ids
+    assert two_ledgers["b"]["invoice_id"] not in ids
+
+
+async def test_filtering_by_another_orgs_customer_is_404(
+    client: Any, two_ledgers: dict[str, Any]
+) -> None:
+    """A customer id is client-supplied here, so it is an attack surface."""
+    response = await client.get(
+        "/api/v1/invoices",
+        params={"customer_id": two_ledgers["b"]["customer_id"]},
+        headers=auth(two_ledgers["token_a"]),
+    )
+    assert response.status_code == 404
