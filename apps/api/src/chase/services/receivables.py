@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -34,6 +34,30 @@ if TYPE_CHECKING:
 log = get_logger(__name__)
 
 CollectionState = Literal["overdue", "due_soon", "open", "paid", "no_due_date", "closed"]
+
+#: How long a newly discovered customer is badged "New".
+#:
+#: Evaluated **at read time** against `first_seen_at`, so the badge expires on
+#: its own. Nothing sweeps the table, no job flips a flag, and there is no
+#: window in which the database disagrees with the screen -- a stored
+#: `is_new` boolean would be wrong for up to a whole job interval every night.
+NEW_CUSTOMER_WINDOW = timedelta(hours=24)
+
+
+def is_newly_seen(first_seen_at: datetime | None, now: datetime) -> bool:
+    """Whether a customer counts as newly discovered by Chase.
+
+    ``first_seen_at`` is ``None`` for every customer that arrived in the initial
+    full import -- the baseline. Those are never New: they were already in the
+    business's ledger before Chase could observe an arrival, and badging a whole
+    imported book "New" would say nothing.
+
+    It is also ``None`` for customers synced before this field existed, which
+    degrades the same safe way.
+    """
+    if first_seen_at is None:
+        return False
+    return now - first_seen_at < NEW_CUSTOMER_WINDOW
 
 
 def today_in(timezone_name: str) -> date:

@@ -93,6 +93,9 @@ class RawCustomer:
     email: str | None = None
     phone: str | None = None
     currency: str | None = None
+    #: The provider's own creation time -- the authoritative "customer since"
+    #: date. Distinct from when *Chase* first saw them, which is ours to record.
+    provider_created_at: datetime | None = None
     provider_updated_at: datetime | None = None
     deleted: bool = False
 

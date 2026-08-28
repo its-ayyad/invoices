@@ -65,6 +65,10 @@ async def _connection_response(
         return None
 
     counts: LedgerCounts = await LedgerRepository(session).counts(actor.require_organization_id)
+    # The import the browser may not have started: after OAuth the user is
+    # redirected back from Intuit with no job id, so this is how the screen
+    # learns a first sync is running and when it finishes.
+    active = await SyncJobRepository(session).active_for_organization(actor.require_organization_id)
     return AccountingConnectionResponse(
         id=connection.id,
         provider=connection.provider,
@@ -76,6 +80,7 @@ async def _connection_response(
         counts=SyncCountsResponse(
             customers=counts.customers, invoices=counts.invoices, payments=counts.payments
         ),
+        active_sync_job=(SyncJobResponse.model_validate(active) if active is not None else None),
     )
 
 

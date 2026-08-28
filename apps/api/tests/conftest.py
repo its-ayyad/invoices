@@ -492,3 +492,17 @@ def owner_engine() -> Any:
     from sqlalchemy import create_engine
 
     return create_engine(f"postgresql+psycopg://chase:chase@localhost:5432/{TEST_DB_NAME}")
+
+
+# ---------------------------------------------------------------------------
+# Shared fixtures re-exported for every module
+# ---------------------------------------------------------------------------
+#
+# `sync_env` and `stub_provider` were defined alongside the suites that first
+# needed them. Several suites need them now, and importing a fixture by name
+# into a test module shadows it with the parameter of the same name -- which is
+# what `F811` reports. Re-exporting here lets pytest resolve them by name, so no
+# test module has to import anything.
+
+from tests.test_integrations import stub_provider  # noqa: E402,F401
+from tests.test_sync import sync_env  # noqa: E402,F401

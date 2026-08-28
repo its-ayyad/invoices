@@ -14,14 +14,35 @@
   --radius: 0.6rem;
 }
 
+/* Three theme states, not two.
+   "System" stamps no attribute, so only `prefers-color-scheme` separates it.
+   An explicit choice stamps `data-theme` on <html>, and those blocks are
+   written to win in BOTH directions: the media query is guarded so an explicit
+   light choice beats a dark OS, and the attribute block re-declares the dark
+   tokens so the toggle beats a light OS. Plain custom-property overrides rather
+   than `@theme`, because Tailwind's utilities already read these variables. */
 @media (prefers-color-scheme: dark) {
-  @theme {
+  :root:not([data-theme="light"]) {
     --color-background: oklch(0.16 0.006 285.9);
     --color-foreground: oklch(0.985 0 0);
     --color-muted: oklch(0.24 0.006 286);
     --color-muted-foreground: oklch(0.68 0.014 286);
     --color-border: oklch(0.29 0.007 286);
+    color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --color-background: oklch(0.16 0.006 285.9);
+  --color-foreground: oklch(0.985 0 0);
+  --color-muted: oklch(0.24 0.006 286);
+  --color-muted-foreground: oklch(0.68 0.014 286);
+  --color-border: oklch(0.29 0.007 286);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 html {

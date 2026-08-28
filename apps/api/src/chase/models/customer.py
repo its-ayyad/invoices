@@ -45,6 +45,14 @@ class Customer(Base, UUIDPrimaryKeyMixin, OrganizationScopedMixin, TimestampMixi
             name="uq_customers_org_provider_external",
         ),
         Index("ix_customers_organization_name", "organization_id", "name"),
+        # Serves the "New" lookup. Partial: only rows with a value can match,
+        # and on a mature ledger most rows are NULL baseline rows.
+        Index(
+            "ix_customers_organization_first_seen",
+            "organization_id",
+            "first_seen_at",
+            postgresql_where=text("first_seen_at IS NOT NULL AND deleted_at IS NULL"),
+        ),
     )
 
     provider: Mapped[AccountingProviderName] = mapped_column(
@@ -80,6 +88,23 @@ class Customer(Base, UUIDPrimaryKeyMixin, OrganizationScopedMixin, TimestampMixi
     )
     last_payment_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     metrics_computed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    #: **When Chase first observed this customer**, written once on INSERT and
+    #: never on update -- re-syncing an existing customer cannot move it.
+    #:
+    #: `NULL` means *baseline*: the customer arrived in the initial full import,
+    #: so Chase has no opinion about when they became new. Those customers are
+    #: never shown as "New". Deriving newness from `created_at` or `updated_at`
+    #: instead would mark the whole ledger new on first import, and would
+    #: re-mark a customer every time a phone number changed.
+    first_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    #: The provider's own creation time (`MetaData.CreateTime`) -- the
+    #: authoritative "customer since" date. Never our clock. `NULL` when the
+    #: provider did not supply one, or before this customer's next sync.
+    provider_created_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 

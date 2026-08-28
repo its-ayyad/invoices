@@ -15,6 +15,7 @@ at the top of "worst payers first", which is a different and false claim.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
 
@@ -25,6 +26,7 @@ from chase.api.v1.deps import (
     SettingsDep,
     enforce_api_rate_limit,
 )
+from chase.core.clock import utc_now
 from chase.core.errors import BadRequestError, NotFoundError
 from chase.core.pagination import Cursor, cursor_key, decode_cursor, encode_cursor
 from chase.models.customer import Customer
@@ -36,17 +38,21 @@ from chase.schemas.receivables import (
     CustomerListResponse,
     CustomerPositionResponse,
     CustomerResponse,
+    CustomerStatisticsResponse,
     InvoiceListResponse,
     PaymentListResponse,
     PaymentResponse,
 )
+from chase.services.receivables import is_newly_seen
 
 from .invoices import invoice_response
 
 router = APIRouter(prefix="/customers", tags=["customers"])
 
 
-def customer_response(customer: Customer, totals_currency: str) -> CustomerResponse:
+def customer_response(
+    customer: Customer, totals_currency: str, *, now: datetime
+) -> CustomerResponse:
     return CustomerResponse(
         id=customer.id,
         name=customer.name,
@@ -67,6 +73,11 @@ def customer_response(customer: Customer, totals_currency: str) -> CustomerRespo
         payment_reliability_score=customer.payment_reliability_score,
         last_payment_at=customer.last_payment_at,
         metrics_computed_at=customer.metrics_computed_at,
+        first_seen_at=customer.first_seen_at,
+        # Derived per request rather than stored: the badge then lapses on its
+        # own after 24 hours, with no sweep job and no second write.
+        is_new=is_newly_seen(customer.first_seen_at, now),
+        customer_since=customer.provider_created_at,
     )
 
 
@@ -109,7 +120,9 @@ async def list_customers(
         )
 
     return CustomerListResponse(
-        data=[customer_response(row, receivables.organization_currency) for row in rows],
+        data=[
+            customer_response(row, receivables.organization_currency, now=utc_now()) for row in rows
+        ],
         next_cursor=next_cursor,
     )
 
@@ -137,8 +150,9 @@ async def get_customer(
     # Live from invoice rows, not from the cache: what someone owes must not be
     # able to go stale behind a failed recompute.
     position = await repository.position(organization_id, customer_id, today=receivables.today)
+    stats = await repository.statistics(organization_id, customer_id, today=receivables.today)
 
-    base = customer_response(customer, receivables.organization_currency)
+    base = customer_response(customer, receivables.organization_currency, now=utc_now())
     return CustomerDetailResponse(
         **base.model_dump(),
         position=[
@@ -151,6 +165,15 @@ async def get_customer(
             )
             for row in position
         ],
+        statistics=CustomerStatisticsResponse(
+            total_invoices=stats.total_invoices,
+            paid_invoices=stats.paid_invoices,
+            partially_paid_invoices=stats.partially_paid_invoices,
+            open_invoices=stats.open_invoices,
+            overdue_invoices=stats.overdue_invoices,
+            first_invoice_date=stats.first_invoice_date,
+            last_invoice_date=stats.last_invoice_date,
+        ),
     )
 
 

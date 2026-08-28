@@ -23,9 +23,12 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useAging, useAttention, useIntegrations, useMe, useSummary } from "@/lib/api";
 import {
   AGING_ORDER,
+  GLOSSARY,
+  formatDate,
   isZero,
   labelForBucket,
   lateness,
+  openFor,
   primaryCurrency,
   toneFor,
 } from "@/lib/receivables";
@@ -112,7 +115,7 @@ function Receivables({
             label="Outstanding"
             amount={primary.outstanding}
             currency={primary.currency}
-            hint={`${primary.open_count} open ${primary.open_count === 1 ? "invoice" : "invoices"}`}
+            hint={`${primary.open_count} open ${primary.open_count === 1 ? "invoice" : "invoices"} — ${GLOSSARY.outstanding}`}
           />
           <Metric
             label="Overdue"
@@ -120,15 +123,15 @@ function Receivables({
             currency={primary.currency}
             hint={
               primary.overdue_count === 0
-                ? "Nothing overdue"
-                : `${primary.overdue_count} ${primary.overdue_count === 1 ? "invoice" : "invoices"}`
+                ? "Nothing overdue — every open invoice is still within its due date"
+                : `${primary.overdue_count} ${primary.overdue_count === 1 ? "invoice" : "invoices"} past the due date`
             }
           />
           <Metric
             label={`Due in ${summary.due_soon_days} days`}
             amount={primary.due_soon}
             currency={primary.currency}
-            hint={`${primary.due_soon_count} ${primary.due_soon_count === 1 ? "invoice" : "invoices"}`}
+            hint={`${primary.due_soon_count} ${primary.due_soon_count === 1 ? "invoice" : "invoices"} approaching the due date`}
           />
         </div>
 
@@ -171,7 +174,7 @@ function Receivables({
       {/* 2 — aging profile */}
       {agingRow !== undefined && (
         <Card>
-          <CardTitle>Where the overdue money sits</CardTitle>
+          <CardTitle>Aging — how long the overdue money has been overdue</CardTitle>
           <div className="mt-4 grid gap-4 sm:grid-cols-5">
             {AGING_ORDER.map((bucket) => {
               const row = agingRow.buckets.find((b) => b.bucket === bucket);
@@ -196,8 +199,9 @@ function Receivables({
             })}
           </div>
           <CardDescription className="mt-4">
-            Invoices with no due date are counted separately — they are unpaid, but
-            nothing was promised, so they are not overdue.
+            {GLOSSARY.aging} Invoices with no due date are counted separately —
+            they are unpaid, but nothing was promised, so they are not overdue and
+            are excluded from every overdue figure above.
           </CardDescription>
         </Card>
       )}
@@ -222,6 +226,7 @@ function Receivables({
                 <TR>
                   <TH>Invoice</TH>
                   <TH>Customer</TH>
+                  <TH>Issued</TH>
                   <TH>Status</TH>
                   <TH numeric>Balance</TH>
                 </TR>
@@ -241,6 +246,16 @@ function Receivables({
                       >
                         {item.invoice.customer.name}
                       </Link>
+                      {item.invoice.customer.is_new && (
+                        <Badge tone="positive" className="ml-2">
+                          New
+                        </Badge>
+                      )}
+                    </TD>
+                    <TD className="whitespace-nowrap text-muted-foreground">
+                      {/* How long this has been open, which is a different
+                          question from how overdue it is. */}
+                      {openFor(item.invoice.issue_date) ?? formatDate(item.invoice.issue_date)}
                     </TD>
                     <TD>
                       {/* Composed here from structured data — the server never

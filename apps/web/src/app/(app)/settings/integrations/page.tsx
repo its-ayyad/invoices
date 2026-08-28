@@ -12,7 +12,6 @@
  * error state and the reconnect button live here rather than on a dashboard.
  */
 
-import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import * as React from "react";
 
@@ -25,9 +24,11 @@ import {
   useIntegrations,
   useMe,
   useSyncHistory,
+  useRefreshAfterSync,
   useSyncJob,
   useTriggerSync,
 } from "@/lib/api";
+import { syncProgressLabel } from "@/lib/receivables";
 import { isSyncJobActive } from "@/lib/sync-job";
 
 /** The `?status=` values the OAuth callback redirects back with. */
@@ -64,7 +65,6 @@ export default function IntegrationsPage() {
 
 function Integrations() {
   const params = useSearchParams();
-  const queryClient = useQueryClient();
   const { data: me } = useMe();
   const { data, isPending } = useIntegrations();
   const { data: history } = useSyncHistory();
@@ -74,22 +74,43 @@ function Integrations() {
   const triggerSync = useTriggerSync();
 
   const [jobId, setJobId] = React.useState<string | null>(null);
-  const { data: job } = useSyncJob(jobId);
+  const { data: polledJob } = useSyncJob(jobId);
+  const refreshAfterSync = useRefreshAfterSync();
 
   const isAdmin = me?.role === "OWNER" || me?.role === "ADMIN";
   const callback = CALLBACK_MESSAGES[params.get("status") ?? ""];
   const accounting = data?.accounting ?? null;
+
+  // The server's view wins. `active_sync_job` covers the automatic first import
+  // after OAuth -- which this tab never got a job id for, because the browser
+  // arrived via a redirect from Intuit.
+  const activeJob = accounting?.active_sync_job ?? null;
+  const job = polledJob ?? activeJob;
+  const live = activeJob ?? (isSyncJobActive(polledJob?.status) ? polledJob : null);
 
   // Stop polling once the job reaches a terminal state, and refresh what the
   // import just changed. The job being polled is the one the worker actually
   // ran, so reaching a terminal status means the counts on this page are now
   // stale rather than merely unconfirmed.
   React.useEffect(() => {
-    if (job === undefined || isSyncJobActive(job.status)) return;
+    if (polledJob === undefined || isSyncJobActive(polledJob.status)) return;
     setJobId(null);
-    void queryClient.invalidateQueries({ queryKey: ["integrations"] });
-    void queryClient.invalidateQueries({ queryKey: ["sync-history"] });
-  }, [job, queryClient]);
+    refreshAfterSync();
+  }, [polledJob, refreshAfterSync]);
+
+  // The same refresh for an import this tab did not start: once the server
+  // stops reporting an active job, whatever it imported is now visible.
+  const hadActiveJob = React.useRef(false);
+  React.useEffect(() => {
+    if (activeJob !== null) {
+      hadActiveJob.current = true;
+      return;
+    }
+    if (hadActiveJob.current) {
+      hadActiveJob.current = false;
+      refreshAfterSync();
+    }
+  }, [activeJob, refreshAfterSync]);
 
   async function onSync(full: boolean) {
     const started = await triggerSync.mutateAsync(full);
@@ -161,9 +182,9 @@ function Integrations() {
                   <Button
                     variant="secondary"
                     onClick={() => void onSync(false)}
-                    disabled={triggerSync.isPending || jobId !== null}
+                    disabled={triggerSync.isPending || jobId !== null || live !== null}
                   >
-                    {jobId !== null ? "Syncing…" : "Sync now"}
+                    {jobId !== null || live !== null ? "Syncing…" : "Sync now"}
                   </Button>
                   {accounting.status !== "CONNECTED" && (
                     <Button onClick={() => connect.mutate()} disabled={connect.isPending}>
@@ -195,9 +216,16 @@ function Integrations() {
           </p>
         )}
 
-        {job !== undefined && jobId !== null && (
-          <p className="mt-4 text-sm text-muted-foreground">
-            Importing… {job.records_synced} records so far.
+        {job != null && (jobId !== null || live !== null) && (
+          <p
+            className={
+              job.status === "FAILED"
+                ? "mt-4 text-sm text-destructive"
+                : "mt-4 text-sm text-muted-foreground"
+            }
+          >
+            {syncProgressLabel(job.status, job.records_synced)}
+            {job.error !== null && job.status !== "SUCCEEDED" && ` — ${job.error}`}
           </p>
         )}
       </Card>

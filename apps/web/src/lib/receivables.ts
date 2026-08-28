@@ -180,3 +180,84 @@ export function primaryCurrency<T extends { currency: string }>(
   if (rows.length === 0) return null;
   return rows.find((row) => row.currency === organizationCurrency) ?? rows[0]!;
 }
+
+// --- Phase 3.5 -------------------------------------------------------------
+
+/** Plain-language definitions the dashboard shows beside each figure. */
+export const GLOSSARY = {
+  outstanding: "All money customers still owe you.",
+  open: "Invoices with a positive unpaid balance.",
+  overdue: "Open invoices whose due date has passed.",
+  dueSoon: "Open invoices approaching their due date.",
+  aging: "How the overdue money splits by how long it has been overdue.",
+} as const;
+
+/** A date rendered plainly, or an explicit absence — never a silent blank. */
+export function formatDate(value: string | null, absent = "—"): string {
+  if (value === null) return absent;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return absent;
+  return parsed.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+/**
+ * How long an invoice has been outstanding, from its issue date.
+ *
+ * Distinct from `lateness`: an invoice can be open for months without being
+ * overdue at all, and a collector wants both numbers.
+ */
+export function openFor(issueDate: string | null, now: Date = new Date()): string | null {
+  if (issueDate === null) return null;
+  const issued = new Date(issueDate);
+  if (Number.isNaN(issued.getTime())) return null;
+  const days = Math.floor((now.getTime() - issued.getTime()) / 86_400_000);
+  if (days < 0) return null;
+  if (days === 0) return "Issued today";
+  if (days === 1) return "Open 1 day";
+  if (days < 60) return `Open ${days} days`;
+  const months = Math.floor(days / 30);
+  return `Open ~${months} months`;
+}
+
+/**
+ * "Customer since", preferring the provider's own creation date.
+ *
+ * Falls back to the first invoice we hold, and says which it used — the two are
+ * different claims and conflating them would overstate what we know. Returns
+ * `null` when neither exists rather than inventing a date.
+ */
+export function customerSince(
+  providerCreatedAt: string | null,
+  firstInvoiceDate: string | null,
+): { date: string; basis: "provider" | "first-invoice" } | null {
+  if (providerCreatedAt !== null) return { date: providerCreatedAt, basis: "provider" };
+  if (firstInvoiceDate !== null) return { date: firstInvoiceDate, basis: "first-invoice" };
+  return null;
+}
+
+/** Whether a sync job is still worth polling. Mirrors `isSyncJobActive`. */
+export function syncProgressLabel(
+  status: string | null | undefined,
+  records: number,
+): string {
+  switch (status) {
+    case "QUEUED":
+      return "Import queued…";
+    case "RUNNING":
+      return records === 0
+        ? "Importing…"
+        : `Importing… ${records.toLocaleString()} records so far`;
+    case "SUCCEEDED":
+      return `Import complete — ${records.toLocaleString()} records`;
+    case "PARTIAL":
+      return `Import partly finished — ${records.toLocaleString()} records`;
+    case "FAILED":
+      return "Import failed";
+    default:
+      return "";
+  }
+}

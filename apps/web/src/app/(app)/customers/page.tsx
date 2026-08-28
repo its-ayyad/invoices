@@ -65,7 +65,10 @@ function Customers() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Customers</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Who owes you money, and how they behave when it is due.
+          Who owes you money, and how reliably they pay. Payment reliability is
+          derived from completed invoices only, and needs at least three before
+          Chase will state it. <strong>New</strong> marks a customer Chase first
+          saw in the last 24 hours.
         </p>
       </div>
 
@@ -102,8 +105,8 @@ function Customers() {
               <TR>
                 <TH>Customer</TH>
                 <TH numeric>Outstanding</TH>
-                <TH numeric>Invoices</TH>
-                <TH>Payment behaviour</TH>
+                <TH numeric>Invoices paid</TH>
+                <TH>Payment reliability</TH>
               </TR>
             </THead>
             <TBody>
@@ -115,6 +118,11 @@ function Customers() {
                       <Link href={`/customers/${customer.id}`} className="underline">
                         {customer.name}
                       </Link>
+                      {customer.is_new && (
+                        <Badge tone="positive" className="ml-2">
+                          New
+                        </Badge>
+                      )}
                       {customer.company_name !== null &&
                         customer.company_name !== customer.name && (
                           <span className="ml-2 text-muted-foreground">

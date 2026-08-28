@@ -162,6 +162,13 @@ class SyncService:
         full = job.forced_full
         watermark = None if full else connection.last_cdc_watermark
 
+        # **The "New customer" baseline.** A connection that has never completed
+        # a sync is importing a ledger that already existed, so none of those
+        # customers is newly *discovered* -- they get `first_seen_at = NULL` and
+        # are never badged New. Captured here, before the successful-run block
+        # below sets `last_synced_at` and makes this False forever after.
+        is_baseline_import = connection.last_synced_at is None
+
         if watermark is not None:
             # Overlap for clock skew and eventual consistency. Safe precisely
             # because every write is an idempotent upsert -- re-reading five
@@ -188,7 +195,13 @@ class SyncService:
                 # in-flight counter this entity publishes is cumulative across
                 # the whole run without re-adding what is already counted.
                 written, seen = self._sync_entity(
-                    job, connection, ctx, entity, watermark, already_written=total
+                    job,
+                    connection,
+                    ctx,
+                    entity,
+                    watermark,
+                    already_written=total,
+                    is_baseline_import=is_baseline_import,
                 )
                 counts[entity] = written
                 total += written.written
@@ -285,6 +298,7 @@ class SyncService:
         watermark: datetime | None,
         *,
         already_written: int = 0,
+        is_baseline_import: bool = False,
     ) -> tuple[UpsertResult, datetime | None]:
         """Page through one entity, checkpointing after each page."""
         organization_id = connection.organization_id
@@ -307,7 +321,10 @@ class SyncService:
 
             if entity == "customers":
                 totals = totals + self._writes.upsert_customers(
-                    organization_id, provider_name, page.items
+                    organization_id,
+                    provider_name,
+                    page.items,
+                    is_baseline_import=is_baseline_import,
                 )
             elif entity == "invoices":
                 customer_ids = self._writes.resolve_customer_ids(organization_id, provider_name)

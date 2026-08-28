@@ -9,16 +9,21 @@ import { describe, expect, it } from "vitest";
 
 import {
   AGING_ORDER,
+  GLOSSARY,
   compareAmounts,
+  customerSince,
   delayInWords,
+  formatDate,
   formatMoney,
   isZero,
   labelForBucket,
   labelForState,
   lateness,
   metricUnavailable,
+  openFor,
   primaryCurrency,
   reliabilityBand,
+  syncProgressLabel,
   toneFor,
 } from "./receivables";
 
@@ -170,5 +175,80 @@ describe("primaryCurrency", () => {
 
   it("returns null on an empty ledger", () => {
     expect(primaryCurrency([], "USD")).toBeNull();
+  });
+});
+
+// --- Phase 3.5 -------------------------------------------------------------
+
+describe("formatDate", () => {
+  it("renders a date plainly", () => {
+    expect(formatDate("2026-06-15")).toContain("2026");
+  });
+
+  it("says nothing rather than inventing a date", () => {
+    expect(formatDate(null)).toBe("—");
+    expect(formatDate(null, "not on record")).toBe("not on record");
+    expect(formatDate("not-a-date")).toBe("—");
+  });
+});
+
+describe("openFor", () => {
+  it("reports how long an invoice has been open, distinct from lateness", () => {
+    const now = new Date("2026-06-30T00:00:00Z");
+    expect(openFor("2026-06-30", now)).toBe("Issued today");
+    expect(openFor("2026-06-29", now)).toBe("Open 1 day");
+    expect(openFor("2026-06-01", now)).toBe("Open 29 days");
+    expect(openFor("2026-01-01", now)).toContain("months");
+  });
+
+  it("returns null rather than a guess when there is no issue date", () => {
+    expect(openFor(null)).toBeNull();
+    expect(openFor("nonsense")).toBeNull();
+  });
+});
+
+describe("customerSince", () => {
+  it("prefers the provider's own creation date", () => {
+    expect(customerSince("2020-01-01T00:00:00Z", "2024-05-05")).toEqual({
+      date: "2020-01-01T00:00:00Z",
+      basis: "provider",
+    });
+  });
+
+  it("falls back to the first invoice and says so", () => {
+    // The two are different claims; the caller must be able to label it.
+    expect(customerSince(null, "2024-05-05")).toEqual({
+      date: "2024-05-05",
+      basis: "first-invoice",
+    });
+  });
+
+  it("returns null when neither exists rather than inventing one", () => {
+    expect(customerSince(null, null)).toBeNull();
+  });
+});
+
+describe("syncProgressLabel", () => {
+  it("reports every state a job can be in", () => {
+    expect(syncProgressLabel("QUEUED", 0)).toContain("queued");
+    expect(syncProgressLabel("RUNNING", 0)).toBe("Importing…");
+    expect(syncProgressLabel("RUNNING", 76)).toContain("76 records so far");
+    expect(syncProgressLabel("SUCCEEDED", 76)).toContain("complete");
+    expect(syncProgressLabel("PARTIAL", 20)).toContain("partly");
+    expect(syncProgressLabel("FAILED", 0)).toContain("failed");
+  });
+
+  it("says nothing when there is no job", () => {
+    expect(syncProgressLabel(null, 0)).toBe("");
+    expect(syncProgressLabel(undefined, 0)).toBe("");
+  });
+});
+
+describe("GLOSSARY", () => {
+  it("defines every dashboard concept in plain language", () => {
+    for (const key of ["outstanding", "open", "overdue", "dueSoon", "aging"] as const) {
+      expect(GLOSSARY[key].length).toBeGreaterThan(10);
+    }
+    expect(GLOSSARY.overdue).toContain("due date has passed");
   });
 });

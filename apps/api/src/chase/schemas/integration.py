@@ -41,6 +41,16 @@ class AccountingConnectionResponse(ResponseModel):
     #: stack trace -- this is rendered to a business owner.
     last_error: str | None
     counts: SyncCountsResponse
+    #: The sync currently queued or running for this connection, if any.
+    #:
+    #: Exists so the client can observe an import it did not start -- notably
+    #: the automatic first sync after OAuth, where the browser was redirected
+    #: back from Intuit and never saw a job id. Without this the only way to
+    #: learn the import had finished was to reload the page.
+    #:
+    #: `None` once the job reaches a terminal state, which is the client's
+    #: signal to stop polling and refresh its counts.
+    active_sync_job: SyncJobResponse | None = None
 
 
 class IntegrationsStatusResponse(ResponseModel):

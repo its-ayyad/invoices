@@ -100,6 +100,7 @@ def map_customer(payload: dict[str, Any]) -> RawCustomer:
         email=_text(email),
         phone=_text(phone),
         currency=_text((payload.get("CurrencyRef") or {}).get("value")),
+        provider_created_at=_datetime((payload.get("MetaData") or {}).get("CreateTime")),
         provider_updated_at=_datetime((payload.get("MetaData") or {}).get("LastUpdatedTime")),
         # QuickBooks soft-deletes customers by clearing Active rather than
         # removing them; CDC reports hard deletes separately.

@@ -521,6 +521,7 @@ export interface components {
         };
         /** AccountingConnectionResponse */
         AccountingConnectionResponse: {
+            active_sync_job?: components["schemas"]["SyncJobResponse"] | null;
             /** Company Name */
             company_name: string | null;
             /**
@@ -722,6 +723,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is New
+             * @default false
+             */
+            is_new: boolean;
             /** Metrics Computed At */
             metrics_computed_at: string | null;
             /** Name */
@@ -735,8 +741,12 @@ export interface components {
             average_payment_delay_days: string | null;
             /** Company Name */
             company_name: string | null;
+            /** Customer Since */
+            customer_since: string | null;
             /** Email */
             email: string | null;
+            /** First Seen At */
+            first_seen_at: string | null;
             /**
              * Id
              * Format: uuid
@@ -744,6 +754,8 @@ export interface components {
             id: string;
             /** Invoice Count */
             invoice_count: number;
+            /** Is New */
+            is_new: boolean;
             /** Last Payment At */
             last_payment_at: string | null;
             /** Metrics Computed At */
@@ -762,6 +774,7 @@ export interface components {
             position: components["schemas"]["CustomerPositionResponse"][];
             /** Relationship Value */
             relationship_value: string | null;
+            statistics: components["schemas"]["CustomerStatisticsResponse"];
             /** Total Invoiced */
             total_invoiced: string;
             /** Total Outstanding */
@@ -795,8 +808,12 @@ export interface components {
             average_payment_delay_days: string | null;
             /** Company Name */
             company_name: string | null;
+            /** Customer Since */
+            customer_since: string | null;
             /** Email */
             email: string | null;
+            /** First Seen At */
+            first_seen_at: string | null;
             /**
              * Id
              * Format: uuid
@@ -804,6 +821,8 @@ export interface components {
             id: string;
             /** Invoice Count */
             invoice_count: number;
+            /** Is New */
+            is_new: boolean;
             /** Last Payment At */
             last_payment_at: string | null;
             /** Metrics Computed At */
@@ -826,6 +845,26 @@ export interface components {
             total_outstanding: string;
             /** Totals Currency */
             totals_currency: string;
+        };
+        /**
+         * CustomerStatisticsResponse
+         * @description The shape of a customer's invoice history. Counts, not money.
+         */
+        CustomerStatisticsResponse: {
+            /** First Invoice Date */
+            first_invoice_date: string | null;
+            /** Last Invoice Date */
+            last_invoice_date: string | null;
+            /** Open Invoices */
+            open_invoices: number;
+            /** Overdue Invoices */
+            overdue_invoices: number;
+            /** Paid Invoices */
+            paid_invoices: number;
+            /** Partially Paid Invoices */
+            partially_paid_invoices: number;
+            /** Total Invoices */
+            total_invoices: number;
         };
         /**
          * EntitlementSnapshot
@@ -1360,6 +1399,7 @@ export type SchemaCustomerDetailResponse = components['schemas']['CustomerDetail
 export type SchemaCustomerListResponse = components['schemas']['CustomerListResponse'];
 export type SchemaCustomerPositionResponse = components['schemas']['CustomerPositionResponse'];
 export type SchemaCustomerResponse = components['schemas']['CustomerResponse'];
+export type SchemaCustomerStatisticsResponse = components['schemas']['CustomerStatisticsResponse'];
 export type SchemaEntitlementSnapshot = components['schemas']['EntitlementSnapshot'];
 export type SchemaErrorBody = components['schemas']['ErrorBody'];
 export type SchemaErrorDetail = components['schemas']['ErrorDetail'];
