@@ -25,6 +25,7 @@ from chase.api.v1.deps import (
     SettingsDep,
     enforce_api_rate_limit,
 )
+from chase.core.clock import utc_now
 from chase.core.errors import BadRequestError, NotFoundError
 from chase.core.pagination import Cursor, cursor_key, decode_cursor, encode_cursor
 from chase.models.enums import AccountingProviderName
@@ -49,7 +50,7 @@ from chase.schemas.receivables import (
     ReceivablesSummaryResponse,
     SummaryResponse,
 )
-from chase.services.receivables import ReceivablesService
+from chase.services.receivables import ReceivablesService, is_newly_seen
 
 router = APIRouter(prefix="/invoices", tags=["invoices"])
 
@@ -82,6 +83,7 @@ def invoice_response(invoice: Invoice, receivables: ReceivablesService) -> Invoi
             email=customer.email,
             payment_reliability_score=customer.payment_reliability_score,
             metrics_computed_at=customer.metrics_computed_at,
+            is_new=is_newly_seen(customer.first_seen_at, utc_now()),
         ),
         last_synced_at=invoice.last_synced_at,
     )

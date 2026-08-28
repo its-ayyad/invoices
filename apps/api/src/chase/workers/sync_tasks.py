@@ -11,6 +11,7 @@ from datetime import timedelta
 from typing import Any
 
 import redis as sync_redis
+from sqlalchemy import select
 
 from chase.config import get_settings
 from chase.core.clock import utc_now
@@ -261,6 +262,32 @@ def _enqueue_metrics_recompute(session: Any, organization_id: uuid.UUID, job: An
         log.warning("metrics.enqueue_failed", error=type(exc).__name__)
 
 
+def _organization_ids() -> list[uuid.UUID]:
+    """Every organization id, for system jobs that legitimately span tenants.
+
+    **Why this exists.** A sweep that opens ``sync_session_scope()`` with no
+    organization leaves the RLS GUC unset, and every org-owned query then
+    returns nothing -- silently, as "no work to do". `organizations` is not an
+    org-owned table and carries no RLS policy, so enumerating it is permitted;
+    each tenant's actual work then happens inside a properly scoped session.
+
+    This keeps least privilege intact. The alternative -- running sweeps as the
+    owner role, which has BYPASSRLS -- would hand every background task the
+    ability to read across tenants, to fix a problem that is really just "the
+    job forgot to say which tenant it is acting for".
+
+    Returns ids only. No tenant data crosses this boundary.
+    """
+    with sync_session_scope() as session:
+        from chase.models.organization import Organization
+
+        return list(
+            session.execute(select(Organization.id).where(Organization.deleted_at.is_(None)))
+            .scalars()
+            .all()
+        )
+
+
 @celery_app.task(name="chase.workers.sync_tasks.refresh_expiring_tokens", bind=True)
 def refresh_expiring_tokens(self: Any) -> int:
     """Keep-alive sweep for rotating refresh tokens (QB5).
@@ -278,29 +305,73 @@ def refresh_expiring_tokens(self: Any) -> int:
     horizon = utc_now() + timedelta(hours=settings.quickbooks_token_keepalive_hours)
     refreshed = 0
 
-    with sync_session_scope() as session:
-        connections = SyncAccountingConnectionRepository(session)
-        due = connections.due_for_keepalive(horizon)
+    # Per organization, not one unscoped pass: RLS hides every connection from a
+    # session with no organization GUC, so a single sweep would find nothing and
+    # report success.
+    for organization_id in _organization_ids():
+        with sync_session_scope(organization_id) as session:
+            connections = SyncAccountingConnectionRepository(session)
+            due = connections.due_for_keepalive(horizon)
 
-        for connection in due:
-            provider = get_accounting_provider(connection.provider, settings)
-            try:
-                _refresh_if_needed(session, connection, provider, settings)
-                refreshed += 1
-            except ProviderAuthError:
-                connection.status = ConnectionStatus.EXPIRED
-                connection.last_error = "QuickBooks authorization expired. Please reconnect."
-                session.commit()
-                log.warning("sync.keepalive_expired", connection_id=str(connection.id))
-            except Exception as exc:  # one bad connection must not stop the sweep
-                log.warning(
-                    "sync.keepalive_error",
-                    connection_id=str(connection.id),
-                    error=type(exc).__name__,
-                )
+            for connection in due:
+                provider = get_accounting_provider(connection.provider, settings)
+                try:
+                    _refresh_if_needed(session, connection, provider, settings)
+                    refreshed += 1
+                except ProviderAuthError:
+                    connection.status = ConnectionStatus.EXPIRED
+                    connection.last_error = "QuickBooks authorization expired. Please reconnect."
+                    session.commit()
+                    log.warning("sync.keepalive_expired", connection_id=str(connection.id))
+                except Exception as exc:  # one bad connection must not stop the sweep
+                    log.warning(
+                        "sync.keepalive_error",
+                        connection_id=str(connection.id),
+                        error=type(exc).__name__,
+                    )
 
     log.info("sync.keepalive_swept", refreshed=refreshed)
     return refreshed
+
+
+@celery_app.task(name="chase.workers.sync_tasks.reconcile_connections", bind=True)
+def reconcile_connections(self: Any) -> int:
+    """Periodic incremental sync -- the safety net beneath webhooks.
+
+    Webhooks are the fast path and this is the correctness floor. Intuit's
+    notifications are aggregated and best-effort: a delivery can be dropped, our
+    endpoint can be briefly unreachable, and an unverifiable signature is
+    answered 401 by design. Any of those silently staled the ledger until
+    somebody clicked Sync -- which is the manual step this product exists to
+    remove.
+
+    Incremental, never forced-full: this runs on a timer against every
+    connected tenant, and a full re-import on each pass would burn the
+    provider's rate limit to re-read data that has not changed. `SyncService`
+    still escalates to a full pass on its own if a connection has been idle
+    beyond the CDC window.
+
+    Enqueues rather than syncing inline, so one slow tenant cannot delay the
+    rest, and the per-connection Redis lock still serialises against a manual
+    sync or a webhook that fires at the same moment.
+    """
+    settings = get_settings()
+    horizon = utc_now() - timedelta(minutes=settings.quickbooks_sync_interval_minutes)
+    enqueued = 0
+
+    for organization_id in _organization_ids():
+        with sync_session_scope(organization_id) as session:
+            due = SyncAccountingConnectionRepository(session).due_for_reconciliation(horizon)
+            for connection in due:
+                run_accounting_sync.delay(
+                    organization_id=str(connection.organization_id),
+                    connection_id=str(connection.id),
+                    forced_full=False,
+                )
+                enqueued += 1
+
+    log.info("sync.reconciliation_swept", connections=enqueued)
+    return enqueued
 
 
 @celery_app.task(name="chase.workers.sync_tasks.process_quickbooks_event", bind=True)
@@ -322,12 +393,29 @@ def process_quickbooks_event(self: Any, realm_id: str, webhook_event_ids: list[s
 
     # Realm -> organization resolution happens HERE, not in the handler: it
     # needs a database read, and the handler must answer within 3 seconds.
+    #
+    # The realm lookup runs per organization. `accounting_connections` is
+    # RLS-protected, so an unscoped session sees no rows at all and every
+    # notification would be filed "unknown realm" -- the automatic update path
+    # failing silently rather than loudly. At most one organization can match:
+    # a partial unique index binds a connected realm to exactly one tenant.
+    resolved: tuple[uuid.UUID, uuid.UUID] | None = None
+    for candidate_org in _organization_ids():
+        with sync_session_scope(candidate_org) as session:
+            found = SyncAccountingConnectionRepository(session).resolve_by_realm(
+                AccountingProviderName.QUICKBOOKS, realm_id
+            )
+            if found is not None:
+                resolved = (found.organization_id, found.id)
+                break
+
     with sync_session_scope() as session:
-        connections = SyncAccountingConnectionRepository(session)
-        connection = connections.resolve_by_realm(AccountingProviderName.QUICKBOOKS, realm_id)
+        # `webhook_events` carries no RLS policy -- receipt precedes
+        # organization resolution, which is why it is exempt (see the
+        # org-scope lint rule's NOT_TENANT_SCOPED entry).
         events = SyncWebhookEventRepository(session)
 
-        if connection is None:
+        if resolved is None:
             # A realm we do not know, or one that has been disconnected. Recorded
             # IGNORED and answered 200 upstream -- an error would make Intuit
             # retry a notification we will never want.
@@ -339,8 +427,7 @@ def process_quickbooks_event(self: Any, realm_id: str, webhook_event_ids: list[s
             log.info("quickbooks_event.unknown_realm", realm_id=realm_id)
             return "ignored"
 
-        organization_id = connection.organization_id
-        connection_id = connection.id
+        organization_id, connection_id = resolved
 
         for event_id in webhook_event_ids:
             event = events.get(uuid.UUID(event_id))
@@ -371,6 +458,7 @@ __all__ = [
     "AccountingProviderName",
     "SyncStatus",
     "process_quickbooks_event",
+    "reconcile_connections",
     "refresh_expiring_tokens",
     "run_accounting_sync",
 ]

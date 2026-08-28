@@ -14,6 +14,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 
+import { ThemeToggle } from "@/components/theme-toggle";
 import { useMe } from "@/lib/api";
 
 const NAV = [
@@ -91,6 +92,7 @@ function Shell({
             )}
           </div>
           <div className="flex items-center gap-4">
+            <ThemeToggle />
             {organizationName !== undefined && (
               <span className="text-sm text-muted-foreground">
                 {organizationName}

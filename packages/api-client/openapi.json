@@ -20,6 +20,16 @@
       "AccountingConnectionResponse": {
         "additionalProperties": false,
         "properties": {
+          "active_sync_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SyncJobResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "company_name": {
             "anyOf": [
               {
@@ -488,6 +498,11 @@
             "title": "Id",
             "type": "string"
           },
+          "is_new": {
+            "default": false,
+            "title": "Is New",
+            "type": "boolean"
+          },
           "metrics_computed_at": {
             "anyOf": [
               {
@@ -552,6 +567,18 @@
             ],
             "title": "Company Name"
           },
+          "customer_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Since"
+          },
           "email": {
             "anyOf": [
               {
@@ -563,6 +590,18 @@
             ],
             "title": "Email"
           },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -571,6 +610,10 @@
           "invoice_count": {
             "title": "Invoice Count",
             "type": "integer"
+          },
+          "is_new": {
+            "title": "Is New",
+            "type": "boolean"
           },
           "last_payment_at": {
             "anyOf": [
@@ -655,6 +698,9 @@
             ],
             "title": "Relationship Value"
           },
+          "statistics": {
+            "$ref": "#/components/schemas/CustomerStatisticsResponse"
+          },
           "total_invoiced": {
             "title": "Total Invoiced",
             "type": "string"
@@ -685,7 +731,11 @@
           "payment_reliability_score",
           "last_payment_at",
           "metrics_computed_at",
-          "position"
+          "first_seen_at",
+          "is_new",
+          "customer_since",
+          "position",
+          "statistics"
         ],
         "title": "CustomerDetailResponse",
         "type": "object"
@@ -778,6 +828,18 @@
             ],
             "title": "Company Name"
           },
+          "customer_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Since"
+          },
           "email": {
             "anyOf": [
               {
@@ -789,6 +851,18 @@
             ],
             "title": "Email"
           },
+          "first_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen At"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -797,6 +871,10 @@
           "invoice_count": {
             "title": "Invoice Count",
             "type": "integer"
+          },
+          "is_new": {
+            "title": "Is New",
+            "type": "boolean"
           },
           "last_payment_at": {
             "anyOf": [
@@ -903,9 +981,73 @@
           "payment_delay_stddev_days",
           "payment_reliability_score",
           "last_payment_at",
-          "metrics_computed_at"
+          "metrics_computed_at",
+          "first_seen_at",
+          "is_new",
+          "customer_since"
         ],
         "title": "CustomerResponse",
+        "type": "object"
+      },
+      "CustomerStatisticsResponse": {
+        "additionalProperties": false,
+        "description": "The shape of a customer's invoice history. Counts, not money.",
+        "properties": {
+          "first_invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Invoice Date"
+          },
+          "last_invoice_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Invoice Date"
+          },
+          "open_invoices": {
+            "title": "Open Invoices",
+            "type": "integer"
+          },
+          "overdue_invoices": {
+            "title": "Overdue Invoices",
+            "type": "integer"
+          },
+          "paid_invoices": {
+            "title": "Paid Invoices",
+            "type": "integer"
+          },
+          "partially_paid_invoices": {
+            "title": "Partially Paid Invoices",
+            "type": "integer"
+          },
+          "total_invoices": {
+            "title": "Total Invoices",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_invoices",
+          "paid_invoices",
+          "partially_paid_invoices",
+          "open_invoices",
+          "overdue_invoices",
+          "first_invoice_date",
+          "last_invoice_date"
+        ],
+        "title": "CustomerStatisticsResponse",
         "type": "object"
       },
       "EntitlementSnapshot": {

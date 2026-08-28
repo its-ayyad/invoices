@@ -165,6 +165,8 @@ PATCH  /{id}        override contact email only (provider data is otherwise read
 
 Cached totals (`total_invoiced`, `total_outstanding`, `relationship_value`) are single-valued columns and are computed **in the organization's currency only**, disclosed by an accompanying `totals_currency`. A customer invoiced in several currencies gets a per-currency breakdown from live invoice rows on the detail route; the cached figure is a subset and is labelled as one.
 
+`GET /customers` and `GET /customers/{id}` carry **`is_new`** — true when Chase first observed the customer within the last 24 hours. It is derived per request from `first_seen_at` and needs no sweep to expire. `first_seen_at` is `null` for every customer imported in the initial full sync (the baseline), so a freshly connected ledger shows no New badges at all. `customer_since` is QuickBooks' own `MetaData.CreateTime` and is `null` when the provider supplied none — clients that fall back to the first invoice date must label it as such, because the two are different claims. See [PHASE_3_5_PLAN §3](./PHASE_3_5_PLAN.md).
+
 ### Payments — `/api/v1/payments`
 ```
 GET    /            ?invoice_id&customer_id&since&limit&cursor
@@ -221,6 +223,8 @@ POST   /api/v1/disputes/{id}/reject    false positive
 ```
 
 ### Integrations — `/api/v1/integrations`
+
+`GET /integrations` carries **`accounting.active_sync_job`** — the sync currently `QUEUED` or `RUNNING`, or `null`. It exists so a client can observe an import it did not start: after OAuth the browser is redirected back from Intuit holding no job id, and without this the only way to learn the first import had finished was to reload. It becomes `null` on any terminal state, which is the client's signal to stop polling and refresh its counts. See [PHASE_3_5_PLAN §2](./PHASE_3_5_PLAN.md).
 ```
 GET    /                               connection status for accounting + email
 POST   /accounting/quickbooks/connect  → { authorization_url }        [ADMIN]

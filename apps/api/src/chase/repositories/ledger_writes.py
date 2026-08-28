@@ -74,9 +74,25 @@ class LedgerWriteRepository:
         organization_id: uuid.UUID,
         provider: AccountingProviderName,
         records: tuple[RawCustomer, ...],
+        *,
+        is_baseline_import: bool = False,
     ) -> UpsertResult:
+        """Upsert customers, recording when Chase first saw each one.
+
+        ``is_baseline_import`` is True for a connection's very first sync. Those
+        customers get ``first_seen_at = NULL``: they were already in the ledger
+        when Chase arrived, so Chase has no opinion about when they became new
+        to the business, and marking a whole imported ledger "New" would make
+        the badge meaningless on day one.
+
+        Afterwards every genuinely new INSERT is stamped. The stamp is written
+        **only in the VALUES clause** -- ``ON CONFLICT DO UPDATE`` deliberately
+        omits it, so re-syncing an existing customer, or a webhook firing
+        because their phone number changed, cannot reset it.
+        """
         result = UpsertResult()
         now = utc_now()
+        first_seen = None if is_baseline_import else now
 
         for record in records:
             statement = (
@@ -91,6 +107,8 @@ class LedgerWriteRepository:
                     email=record.email,
                     phone=record.phone,
                     currency=record.currency,
+                    first_seen_at=first_seen,
+                    provider_created_at=record.provider_created_at,
                     provider_updated_at=record.provider_updated_at,
                     last_synced_at=now,
                     deleted_at=now if record.deleted else None,
@@ -108,6 +126,9 @@ class LedgerWriteRepository:
                         "email": record.email,
                         "phone": record.phone,
                         "currency": record.currency,
+                        # `first_seen_at` is absent on purpose: it is set once,
+                        # on insert, and an update must never move it.
+                        "provider_created_at": record.provider_created_at,
                         "provider_updated_at": record.provider_updated_at,
                         "last_synced_at": now,
                         "deleted_at": now if record.deleted else None,

@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from chase.core.clock import utc_now
 from chase.models.accounting_connection import AccountingConnection
@@ -132,6 +132,35 @@ class SyncAccountingConnectionRepository:
                 select(AccountingConnection).where(
                     AccountingConnection.status == ConnectionStatus.CONNECTED,
                     AccountingConnection.access_token_expires_at <= before,
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+    # lint-org-scope: unscoped -- the reconciliation sweep runs across every
+    # tenant by design; it is a system job with no caller organization, and
+    # scoping it to one would leave every other ledger to drift silently.
+    def due_for_reconciliation(self, before: object) -> Sequence[AccountingConnection]:
+        """Connections that have not synced recently enough.
+
+        The safety net beneath webhooks. Intuit's notifications are aggregated
+        and best-effort: a delivery can be dropped, our endpoint can be briefly
+        unreachable, and a signature failure is answered 401 by design. Any of
+        those leaves the ledger silently stale until somebody clicks Sync --
+        which is exactly what this product must not require.
+
+        A connection that has never synced is included: its automatic first
+        import may have been lost before it ran.
+        """
+        return (
+            self._session.execute(
+                select(AccountingConnection).where(
+                    AccountingConnection.status == ConnectionStatus.CONNECTED,
+                    or_(
+                        AccountingConnection.last_synced_at.is_(None),
+                        AccountingConnection.last_synced_at <= before,
+                    ),
                 )
             )
             .scalars()

@@ -15,14 +15,15 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from chase.core.pagination import Cursor, Direction, clamp_limit, keyset_after, order_by
 from chase.models.customer import Customer
+from chase.models.enums import InvoiceStatus
 from chase.models.invoice import Invoice
 from chase.models.payment import Payment
-from chase.repositories.invoices import collectable
+from chase.repositories.invoices import OPEN_STATUSES, collectable
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -44,6 +45,25 @@ CUSTOMER_SORTS: dict[str, tuple[str, Direction]] = {
     "-payment_reliability_score": ("payment_reliability_score", "desc"),
     "-average_payment_delay_days": ("average_payment_delay_days", "desc"),
 }
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerStatistics:
+    """The shape of a customer's invoice history, counted live.
+
+    Counts rather than money, so they are currency-independent and need no
+    per-currency split. The money figures live in `CustomerPosition`.
+    """
+
+    total_invoices: int
+    paid_invoices: int
+    partially_paid_invoices: int
+    open_invoices: int
+    overdue_invoices: int
+    #: Earliest issue date on record. `None` when the customer has no invoices,
+    #: or none of them carries an issue date -- never substituted with today.
+    first_invoice_date: date | None
+    last_invoice_date: date | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +167,42 @@ class CustomerRepository:
             )
             for row in (await self._session.execute(statement)).tuples().all()
         ]
+
+    async def statistics(
+        self, organization_id: uuid.UUID, customer_id: uuid.UUID, *, today: date
+    ) -> CustomerStatistics:
+        """How this customer's invoice history breaks down.
+
+        One query, conditional aggregates. Soft-deleted invoices are excluded
+        everywhere -- a withdrawn invoice was never owed and never paid late.
+        """
+        collectable_now = and_(
+            Invoice.status.in_(OPEN_STATUSES),
+            Invoice.balance > 0,
+        )
+        statement = select(
+            func.count(),
+            func.count().filter(Invoice.status == InvoiceStatus.PAID),
+            func.count().filter(Invoice.status == InvoiceStatus.PARTIALLY_PAID),
+            func.count().filter(collectable_now),
+            func.count().filter(and_(collectable_now, Invoice.due_date < today)),
+            func.min(Invoice.issue_date),
+            func.max(Invoice.issue_date),
+        ).where(
+            Invoice.organization_id == organization_id,
+            Invoice.customer_id == customer_id,
+            Invoice.deleted_at.is_(None),
+        )
+        row = (await self._session.execute(statement)).tuples().one()
+        return CustomerStatistics(
+            total_invoices=int(row[0]),
+            paid_invoices=int(row[1]),
+            partially_paid_invoices=int(row[2]),
+            open_invoices=int(row[3]),
+            overdue_invoices=int(row[4]),
+            first_invoice_date=row[5],
+            last_invoice_date=row[6],
+        )
 
     async def payments_page(
         self,

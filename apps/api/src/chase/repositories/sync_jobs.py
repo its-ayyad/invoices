@@ -65,6 +65,23 @@ class SyncJobRepository:
         )
         return result.scalar_one_or_none()
 
+    async def active_for_organization(self, organization_id: uuid.UUID) -> SyncJob | None:
+        """The sync currently queued or running for this organization, if any.
+
+        Powers the live progress the integrations screen shows for an import the
+        browser did not start. Served by ``ix_sync_jobs_connection_status``.
+        """
+        result = await self._session.execute(
+            select(SyncJob)
+            .where(
+                SyncJob.organization_id == organization_id,
+                SyncJob.status.in_((SyncStatus.QUEUED, SyncStatus.RUNNING)),
+            )
+            .order_by(SyncJob.created_at.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def create_queued(
         self,
         organization_id: uuid.UUID,

@@ -92,6 +92,9 @@ class CustomerBriefResponse(ResponseModel):
     name: str
     company_name: str | None
     email: str | None
+    #: Newly discovered by Chase within the last 24 hours. Computed per request
+    #: from `first_seen_at`, so it lapses on its own with no job and no write.
+    is_new: bool = False
     #: `null` below three completed invoices -- "not enough history", never a
     #: fabricated score (AI.md 2.1).
     payment_reliability_score: int | None
@@ -171,10 +174,34 @@ class CustomerResponse(ResponseModel):
     last_payment_at: datetime | None
     metrics_computed_at: datetime | None
 
+    #: **When Chase first observed this customer.** `null` for everyone imported
+    #: in the initial full sync -- the baseline -- and for rows synced before the
+    #: field existed.
+    first_seen_at: datetime | None
+    #: Newly discovered within the last 24 hours of `first_seen_at`.
+    is_new: bool
+    #: QuickBooks' own `MetaData.CreateTime` -- the authoritative "customer
+    #: since". `null` when the provider did not supply one. Never our clock.
+    customer_since: datetime | None
+
+
+class CustomerStatisticsResponse(ResponseModel):
+    """The shape of a customer's invoice history. Counts, not money."""
+
+    total_invoices: int
+    paid_invoices: int
+    partially_paid_invoices: int
+    open_invoices: int
+    overdue_invoices: int
+    #: Earliest invoice issue date on record; `null` when there are none.
+    first_invoice_date: date | None
+    last_invoice_date: date | None
+
 
 class CustomerDetailResponse(CustomerResponse):
     #: Live, per currency, from invoice rows -- not from the cache above.
     position: list[CustomerPositionResponse]
+    statistics: CustomerStatisticsResponse
 
 
 class CustomerListResponse(ResponseModel):

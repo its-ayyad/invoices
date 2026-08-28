@@ -169,7 +169,37 @@ export function useIntegrations() {
   return useQuery({
     queryKey: ["integrations"],
     queryFn: () => api.get<Integrations>("/api/v1/integrations"),
+    // While a sync is live this endpoint is the progress feed -- including for
+    // the automatic first import, which the browser never got a job id for.
+    // It stops on its own the moment the job leaves QUEUED/RUNNING.
+    refetchInterval: (query) =>
+      isSyncJobActive(query.state.data?.accounting?.active_sync_job?.status) ? 2000 : false,
+    // Never serve a cached page while an import is running: the counts on it
+    // are already wrong by the time they render.
+    staleTime: 0,
   });
+}
+
+/**
+ * Refresh everything a finished import invalidates.
+ *
+ * Called once when a sync reaches a terminal state. The ledger endpoints are
+ * separate queries, and leaving them cached would show a "complete" banner over
+ * pre-import numbers.
+ */
+export function useRefreshAfterSync() {
+  const queryClient = useQueryClient();
+  return React.useCallback(() => {
+    for (const key of [
+      ["integrations"],
+      ["sync-history"],
+      ["receivables"],
+      ["invoices"],
+      ["customers"],
+    ]) {
+      void queryClient.invalidateQueries({ queryKey: key });
+    }
+  }, [queryClient]);
 }
 
 export function useConnectQuickBooks() {

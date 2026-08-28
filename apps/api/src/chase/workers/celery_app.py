@@ -85,6 +85,13 @@ celery_app.conf.beat_schedule = {
         "task": "chase.workers.sync_tasks.refresh_expiring_tokens",
         "schedule": 3600.0,
     },
+    # The safety net beneath webhooks. Runs at the sync interval; each pass
+    # only enqueues connections that have actually gone stale, so a healthy
+    # webhook-fed tenant costs one indexed query and nothing else.
+    "reconcile-accounting-connections": {
+        "task": "chase.workers.sync_tasks.reconcile_connections",
+        "schedule": max(60.0, settings.quickbooks_sync_interval_minutes * 60.0),
+    },
     "refresh-clerk-jwks": {
         "task": "chase.workers.tasks.refresh_clerk_jwks",
         # Half the cache TTL, so a failed refresh has a full second attempt

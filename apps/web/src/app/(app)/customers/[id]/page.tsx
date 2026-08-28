@@ -20,7 +20,9 @@ import { Money } from "@/components/ui/money";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useCustomer, useCustomerInvoices, useCustomerPayments } from "@/lib/api";
 import {
+  customerSince,
   delayInWords,
+  formatDate,
   labelForState,
   lateness,
   metricUnavailable,
@@ -53,16 +55,31 @@ export default function CustomerDetailPage() {
 
   const band = reliabilityBand(customer.payment_reliability_score);
   const delay = delayInWords(customer.average_payment_delay_days);
+  const since = customerSince(
+    customer.customer_since,
+    customer.statistics.first_invoice_date,
+  );
 
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{customer.name}</h1>
+        <h1 className="flex flex-wrap items-center gap-3 text-2xl font-semibold tracking-tight">
+          {customer.name}
+          {customer.is_new && <Badge tone="positive">New</Badge>}
+        </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           {[customer.company_name, customer.email, customer.phone]
             .filter((value) => value !== null && value !== customer.name)
             .join(" · ") || "No contact details on record"}
         </p>
+        {since !== null && (
+          <p className="mt-1 text-sm text-muted-foreground">
+            {/* Says which date it used: the provider's own creation time and
+                "we first invoiced them then" are different claims. */}
+            Customer since {formatDate(since.date)}
+            {since.basis === "first-invoice" && " (first invoice on record)"}
+          </p>
+        )}
       </div>
 
       {/* Live from invoice rows, per currency — never a cached or converted total. */}
@@ -90,6 +107,33 @@ export default function CustomerDetailPage() {
             ))}
           </div>
         )}
+      </Card>
+
+      <Card>
+        <CardTitle>Invoice history</CardTitle>
+        <div className="mt-4 grid gap-4 sm:grid-cols-5">
+          {(
+            [
+              ["Total invoices", customer.statistics.total_invoices],
+              ["Paid", customer.statistics.paid_invoices],
+              ["Partially paid", customer.statistics.partially_paid_invoices],
+              ["Still outstanding", customer.statistics.open_invoices],
+              ["Overdue", customer.statistics.overdue_invoices],
+            ] as const
+          ).map(([label, value]) => (
+            <div key={label} className="flex flex-col gap-1">
+              <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                {label}
+              </span>
+              <span className="text-xl font-semibold tabular-nums">{value}</span>
+            </div>
+          ))}
+        </div>
+        <CardDescription className="mt-4">
+          First invoice {formatDate(customer.statistics.first_invoice_date, "not on record")}
+          {" · "}
+          most recent {formatDate(customer.statistics.last_invoice_date, "not on record")}
+        </CardDescription>
       </Card>
 
       <Card>
@@ -172,8 +216,10 @@ export default function CustomerDetailPage() {
               <THead>
                 <TR>
                   <TH>Invoice</TH>
-                  <TH>Status</TH>
+                  <TH>Issued</TH>
                   <TH>Due</TH>
+                  <TH>Status</TH>
+                  <TH numeric>Amount</TH>
                   <TH numeric>Balance</TH>
                 </TR>
               </THead>
@@ -185,12 +231,20 @@ export default function CustomerDetailPage() {
                         {invoice.invoice_number ?? "—"}
                       </Link>
                     </TD>
+                    <TD className="text-muted-foreground whitespace-nowrap">
+                      {formatDate(invoice.issue_date)}
+                    </TD>
+                    <TD className="text-muted-foreground whitespace-nowrap">
+                      {lateness(invoice.days_overdue)}
+                    </TD>
                     <TD>
                       <Badge tone={toneFor(invoice.collection_state as CollectionState)}>
                         {labelForState(invoice.collection_state as CollectionState)}
                       </Badge>
                     </TD>
-                    <TD className="text-muted-foreground">{lateness(invoice.days_overdue)}</TD>
+                    <TD numeric className="text-muted-foreground">
+                      <Money amount={invoice.amount} currency={invoice.currency} />
+                    </TD>
                     <TD numeric>
                       <Money amount={invoice.balance} currency={invoice.currency} />
                     </TD>

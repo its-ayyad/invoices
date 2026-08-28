@@ -21,7 +21,7 @@ import { Money } from "@/components/ui/money";
 import { Select } from "@/components/ui/select";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { useInvoices } from "@/lib/api";
-import { labelForState, lateness, toneFor } from "@/lib/receivables";
+import { formatDate, labelForState, lateness, toneFor } from "@/lib/receivables";
 import type { CollectionState } from "@/lib/receivables";
 
 const STATUSES = [
@@ -154,8 +154,9 @@ function Invoices() {
               <TR>
                 <TH>Invoice</TH>
                 <TH>Customer</TH>
-                <TH>Status</TH>
+                <TH>Issued</TH>
                 <TH>Due</TH>
+                <TH>Status</TH>
                 <TH numeric>Balance</TH>
               </TR>
             </THead>
@@ -171,14 +172,23 @@ function Invoices() {
                     <Link href={`/customers/${invoice.customer.id}`} className="underline">
                       {invoice.customer.name}
                     </Link>
+                    {invoice.customer.is_new && (
+                      <Badge tone="positive" className="ml-2">
+                        New
+                      </Badge>
+                    )}
+                  </TD>
+                  {/* The provider's own issue date, not when Chase imported it. */}
+                  <TD className="text-muted-foreground whitespace-nowrap">
+                    {formatDate(invoice.issue_date)}
+                  </TD>
+                  <TD className="text-muted-foreground whitespace-nowrap">
+                    {lateness(invoice.days_overdue)}
                   </TD>
                   <TD>
                     <Badge tone={toneFor(invoice.collection_state as CollectionState)}>
                       {labelForState(invoice.collection_state as CollectionState)}
                     </Badge>
-                  </TD>
-                  <TD className="text-muted-foreground">
-                    {lateness(invoice.days_overdue)}
                   </TD>
                   <TD numeric>
                     <Money amount={invoice.balance} currency={invoice.currency} />
