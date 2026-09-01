@@ -380,3 +380,78 @@ export function useCustomerPayments(customerId: string, cursor?: string | undefi
     enabled: customerId !== "",
   });
 }
+
+// --- Collection intelligence (Phase 4) --------------------------------------
+
+export type Recommendation = components["schemas"]["RecommendationResponse"];
+export type RecommendationList = components["schemas"]["RecommendationListResponse"];
+export type CollectionActionRecord = components["schemas"]["CollectionActionResponse"];
+
+/**
+ * The Action Center feed.
+ *
+ * A plain read. Nothing here generates a recommendation -- generation is a
+ * background task, so refreshing this page can never call a model or spend an
+ * organization's budget.
+ */
+export function useRecommendations() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["recommendations"],
+    queryFn: () => api.get<RecommendationList>("/api/v1/recommendations"),
+  });
+}
+
+/**
+ * Approve a recommendation, carrying whatever the user edited.
+ *
+ * The edited text is what gets recorded, not the AI draft: the record of what a
+ * person signed off on has to survive independently of what was proposed.
+ */
+export function useApproveRecommendation() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      subject,
+      body,
+    }: {
+      id: string;
+      subject?: string | undefined;
+      body?: string | undefined;
+    }) =>
+      api.post<CollectionActionRecord>(`/api/v1/recommendations/${id}/approve`, {
+        body: { edited_subject: subject ?? null, edited_body: body ?? null },
+      }),
+    onSuccess: () => invalidateActionCenter(queryClient),
+  });
+}
+
+export function useResolveRecommendation(kind: "skip" | "dismiss") {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      api.post<Recommendation>(`/api/v1/recommendations/${id}/${kind}`),
+    onSuccess: () => invalidateActionCenter(queryClient),
+  });
+}
+
+export function useRegenerateRecommendation() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (invoiceId: string) =>
+      api.post<void>(`/api/v1/recommendations/invoices/${invoiceId}/regenerate`),
+    // 202: the work is queued, not done. The feed is invalidated so the next
+    // visit reads whatever the worker wrote, rather than a stale card.
+    onSuccess: () => invalidateActionCenter(queryClient),
+  });
+}
+
+function invalidateActionCenter(queryClient: ReturnType<typeof useQueryClient>) {
+  for (const key of [["recommendations"], ["receivables"], ["invoices"]]) {
+    void queryClient.invalidateQueries({ queryKey: key });
+  }
+}

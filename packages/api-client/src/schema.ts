@@ -476,6 +476,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending recommendations, newest first
+         * @description A read. No generation happens here, whatever the feed looks like.
+         */
+        get: operations["list_recommendations_api_v1_recommendations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recommendations/invoices/{invoice_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a fresh recommendation for one invoice
+         * @description Enqueue. The request never waits on a model, and never bypasses a ceiling.
+         */
+        post: operations["regenerate_api_v1_recommendations_invoices__invoice_id__regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recommendations/{recommendation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One recommendation, with its evidence */
+        get: operations["get_recommendation_api_v1_recommendations__recommendation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recommendations/{recommendation_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a recommendation, recording what the human signed off on
+         * @description Turn a proposal into a decision. **Nothing is sent.**
+         *
+         *     The approved text is written to ``collection_actions``, not back onto the
+         *     recommendation: the record of what a person approved has to survive
+         *     independently of what the model proposed, or a retry could re-read the
+         *     original and discard an edit someone made by hand.
+         */
+        post: operations["approve_recommendation_api_v1_recommendations__recommendation_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recommendations/{recommendation_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss this recommendation */
+        post: operations["dismiss_recommendation_api_v1_recommendations__recommendation_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recommendations/{recommendation_id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skip this recommendation for now */
+        post: operations["skip_recommendation_api_v1_recommendations__recommendation_id__skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -553,6 +669,21 @@ export interface components {
          */
         AccountingProviderName: AccountingProviderName;
         /**
+         * Action
+         * @description The complete, closed vocabulary of collection actions (AI.md 3).
+         *
+         *     All eight are declared even though Phase 4 can only *reach* five: the
+         *     vocabulary is the contract, and the validator rejects any action the policy
+         *     did not allow. An unreachable action arriving from a model is therefore a
+         *     logged violation rather than an accepted answer.
+         *
+         *     ``SEND_FIRM_REMINDER``, ``FLAG_DISPUTE`` and ``FLAG_PAYMENT_PROMISE`` are
+         *     granted only by rules P10-P12 and P2-P3, which read tables that arrive in
+         *     Phase 5.
+         * @enum {string}
+         */
+        Action: Action;
+        /**
          * ActorType
          * @description Who performed an audited action.
          * @enum {string}
@@ -594,6 +725,20 @@ export interface components {
          * @enum {string}
          */
         ApprovalMode: ApprovalMode;
+        /**
+         * ApproveRecommendationRequest
+         * @description What the human signed off on.
+         *
+         *     The edited text is stored on the ``collection_actions`` row rather than
+         *     overwriting the draft, so the record of what a person approved survives
+         *     independently of what the model proposed.
+         */
+        ApproveRecommendationRequest: {
+            /** Edited Body */
+            edited_body?: string | null;
+            /** Edited Subject */
+            edited_subject?: string | null;
+        };
         /** AttentionItemResponse */
         AttentionItemResponse: {
             invoice: components["schemas"]["InvoiceResponse"];
@@ -659,6 +804,37 @@ export interface components {
             request_id: string | null;
             /** User Id */
             user_id: string | null;
+        };
+        /** CollectionActionResponse */
+        CollectionActionResponse: {
+            action_type: components["schemas"]["Action"];
+            /** Approved At */
+            approved_at: string | null;
+            /** Approved By Id */
+            approved_by_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Edited Body */
+            edited_body: string | null;
+            /** Edited Subject */
+            edited_subject: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Invoice Id
+             * Format: uuid
+             */
+            invoice_id: string;
+            /** Recommendation Id */
+            recommendation_id: string | null;
+            /** Status */
+            status: string;
         };
         /**
          * ConnectResponse
@@ -912,6 +1088,15 @@ export interface components {
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
+        /**
+         * GuardOutcome
+         * @description Where the draft the user is about to read actually came from.
+         *
+         *     Shown in the UI. Approving a deterministic template while believing it was
+         *     tailored to the customer is a small deception, and this is what prevents it.
+         * @enum {string}
+         */
+        GuardOutcome: GuardOutcome;
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1196,6 +1381,17 @@ export interface components {
             status: string;
         };
         /**
+         * ReasonCode
+         * @description Machine-readable justification. Closed by design.
+         *
+         *     Reason codes drive UI copy and analytics, so free text is rejected. Two of
+         *     these exist specifically so a recommendation driven by an *absent* fact can
+         *     say so out loud rather than borrowing a code that asserts something untrue:
+         *     ``NO_DUE_DATE_ON_RECORD`` and ``NO_PAYMENT_HISTORY``.
+         * @enum {string}
+         */
+        ReasonCode: ReasonCode;
+        /**
          * ReceivablesSummaryResponse
          * @description One currency's figures.
          *
@@ -1225,6 +1421,127 @@ export interface components {
             /** Overdue Count */
             overdue_count: number;
         };
+        /**
+         * RecommendationDraftResponse
+         * @description The message, and where its words came from.
+         *
+         *     ``guard_outcome`` is required precisely so no client can render this
+         *     without it.
+         */
+        RecommendationDraftResponse: {
+            /** Body */
+            body: string;
+            guard_outcome: components["schemas"]["GuardOutcome"];
+            /** Guard Violations */
+            guard_violations?: string[];
+            /** Subject */
+            subject: string;
+        };
+        /**
+         * RecommendationEvidenceResponse
+         * @description What the decision was made from -- the invoice's state at that moment.
+         *
+         *     Deliberately a *snapshot*, read from the stored fact blob rather than from
+         *     the live ledger. A recommendation explains itself only if it shows the
+         *     facts it actually saw; showing today's figures beside yesterday's decision
+         *     would make a correct decision look wrong.
+         */
+        RecommendationEvidenceResponse: {
+            /** Allowed Actions */
+            allowed_actions?: components["schemas"]["Action"][];
+            /** Applied Rules */
+            applied_rules?: string[];
+            /** Average Payment Delay Days */
+            average_payment_delay_days?: number | null;
+            /** Balance */
+            balance?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Days Overdue */
+            days_overdue?: number | null;
+            /** Is Partially Paid */
+            is_partially_paid?: boolean | null;
+            /** Previous Reminder Count */
+            previous_reminder_count?: number | null;
+            /** Skipped Rules */
+            skipped_rules?: string[];
+        };
+        /** RecommendationListResponse */
+        RecommendationListResponse: {
+            /** Ai Disabled Reason */
+            ai_disabled_reason?: string | null;
+            /**
+             * Ai Enabled
+             * @default true
+             */
+            ai_enabled: boolean;
+            /**
+             * Budget Exhausted
+             * @default false
+             */
+            budget_exhausted: boolean;
+            /** Data */
+            data: components["schemas"]["RecommendationResponse"][];
+        };
+        /** RecommendationResponse */
+        RecommendationResponse: {
+            action: components["schemas"]["Action"];
+            /** Confidence */
+            confidence: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Customer Id
+             * Format: uuid
+             */
+            customer_id: string;
+            /** Customer Name */
+            customer_name: string;
+            draft?: components["schemas"]["RecommendationDraftResponse"] | null;
+            evidence: components["schemas"]["RecommendationEvidenceResponse"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            invoice?: components["schemas"]["InvoiceResponse"] | null;
+            /**
+             * Invoice Id
+             * Format: uuid
+             */
+            invoice_id: string;
+            /** Model */
+            model?: string | null;
+            /** Prompt Version */
+            prompt_version?: string | null;
+            /** Reason Codes */
+            reason_codes: components["schemas"]["ReasonCode"][];
+            /** Reason Summary */
+            reason_summary: string;
+            /** Recommended Send At */
+            recommended_send_at?: string | null;
+            source: components["schemas"]["RecommendationSource"];
+            status: components["schemas"]["RecommendationStatus"];
+            tone: components["schemas"]["OrgTone"];
+            urgency: components["schemas"]["Urgency"];
+        };
+        /**
+         * RecommendationSource
+         * @description Whether a model was involved.
+         *
+         *     Surfaced in the UI: a user approving a message is entitled to know whether
+         *     anything reasoned about it, or whether the policy alone decided.
+         * @enum {string}
+         */
+        RecommendationSource: RecommendationSource;
+        /**
+         * RecommendationStatus
+         * @enum {string}
+         */
+        RecommendationStatus: RecommendationStatus;
         /**
          * SummaryResponse
          * @description The dashboard headline.
@@ -1340,6 +1657,11 @@ export interface components {
             /** Timezone */
             timezone?: string | null;
         };
+        /**
+         * Urgency
+         * @enum {string}
+         */
+        Urgency: Urgency;
         /** UserResponse */
         UserResponse: {
             /**
@@ -1386,11 +1708,13 @@ export type SchemaAccountingConnectionResponse = components['schemas']['Accounti
 export type SchemaAgingBucketResponse = components['schemas']['AgingBucketResponse'];
 export type SchemaAgingListResponse = components['schemas']['AgingListResponse'];
 export type SchemaAgingResponse = components['schemas']['AgingResponse'];
+export type SchemaApproveRecommendationRequest = components['schemas']['ApproveRecommendationRequest'];
 export type SchemaAttentionItemResponse = components['schemas']['AttentionItemResponse'];
 export type SchemaAttentionReasonResponse = components['schemas']['AttentionReasonResponse'];
 export type SchemaAttentionResponse = components['schemas']['AttentionResponse'];
 export type SchemaAuditLogPageResponse = components['schemas']['AuditLogPageResponse'];
 export type SchemaAuditLogResponse = components['schemas']['AuditLogResponse'];
+export type SchemaCollectionActionResponse = components['schemas']['CollectionActionResponse'];
 export type SchemaConnectResponse = components['schemas']['ConnectResponse'];
 export type SchemaCreateInvitationRequest = components['schemas']['CreateInvitationRequest'];
 export type SchemaCreateOrganizationRequest = components['schemas']['CreateOrganizationRequest'];
@@ -1423,6 +1747,10 @@ export type SchemaPaymentResponse = components['schemas']['PaymentResponse'];
 export type SchemaReadinessComponent = components['schemas']['ReadinessComponent'];
 export type SchemaReadinessResponse = components['schemas']['ReadinessResponse'];
 export type SchemaReceivablesSummaryResponse = components['schemas']['ReceivablesSummaryResponse'];
+export type SchemaRecommendationDraftResponse = components['schemas']['RecommendationDraftResponse'];
+export type SchemaRecommendationEvidenceResponse = components['schemas']['RecommendationEvidenceResponse'];
+export type SchemaRecommendationListResponse = components['schemas']['RecommendationListResponse'];
+export type SchemaRecommendationResponse = components['schemas']['RecommendationResponse'];
 export type SchemaSummaryResponse = components['schemas']['SummaryResponse'];
 export type SchemaSyncCountsResponse = components['schemas']['SyncCountsResponse'];
 export type SchemaSyncJobListResponse = components['schemas']['SyncJobListResponse'];
@@ -2920,6 +3248,304 @@ export interface operations {
             };
         };
     };
+    list_recommendations_api_v1_recommendations_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_api_v1_recommendations_invoices__invoice_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invoice_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_recommendation_api_v1_recommendations__recommendation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recommendation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_recommendation_api_v1_recommendations__recommendation_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recommendation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveRecommendationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionActionResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_recommendation_api_v1_recommendations__recommendation_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recommendation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skip_recommendation_api_v1_recommendations__recommendation_id__skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recommendation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecommendationResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_health_get: {
         parameters: {
             query?: never;
@@ -2974,6 +3600,16 @@ export enum AccountingProviderName {
     QUICKBOOKS = "QUICKBOOKS",
     XERO = "XERO"
 }
+export enum Action {
+    NO_ACTION = "NO_ACTION",
+    SEND_FRIENDLY_REMINDER = "SEND_FRIENDLY_REMINDER",
+    SEND_PROFESSIONAL_REMINDER = "SEND_PROFESSIONAL_REMINDER",
+    SEND_FIRM_REMINDER = "SEND_FIRM_REMINDER",
+    PAUSE_COLLECTION = "PAUSE_COLLECTION",
+    FLAG_DISPUTE = "FLAG_DISPUTE",
+    FLAG_PAYMENT_PROMISE = "FLAG_PAYMENT_PROMISE",
+    REQUEST_OWNER_REVIEW = "REQUEST_OWNER_REVIEW"
+}
 export enum ActorType {
     USER = "USER",
     SYSTEM = "SYSTEM",
@@ -2994,6 +3630,12 @@ export enum CreateInvitationRequestRole {
     ADMIN = "ADMIN",
     MEMBER = "MEMBER"
 }
+export enum GuardOutcome {
+    PASSED = "PASSED",
+    REGENERATED = "REGENERATED",
+    TEMPLATE_FALLBACK = "TEMPLATE_FALLBACK",
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+}
 export enum InvoiceStatus {
     DRAFT = "DRAFT",
     OPEN = "OPEN",
@@ -3010,6 +3652,37 @@ export enum OrgTone {
     FRIENDLY = "FRIENDLY",
     PROFESSIONAL = "PROFESSIONAL",
     FIRM = "FIRM"
+}
+export enum ReasonCode {
+    INVOICE_OVERDUE = "INVOICE_OVERDUE",
+    APPROACHING_DUE_DATE = "APPROACHING_DUE_DATE",
+    FIRST_REMINDER = "FIRST_REMINDER",
+    PREVIOUS_REMINDERS_IGNORED = "PREVIOUS_REMINDERS_IGNORED",
+    WITHIN_NORMAL_PAYMENT_WINDOW = "WITHIN_NORMAL_PAYMENT_WINDOW",
+    CUSTOMER_PAYMENT_PATTERN_EXCEEDED = "CUSTOMER_PAYMENT_PATTERN_EXCEEDED",
+    HIGH_VALUE_RELATIONSHIP = "HIGH_VALUE_RELATIONSHIP",
+    PARTIAL_PAYMENT_RECEIVED = "PARTIAL_PAYMENT_RECEIVED",
+    PROMISE_BROKEN = "PROMISE_BROKEN",
+    ACTIVE_DISPUTE = "ACTIVE_DISPUTE",
+    ACTIVE_PROMISE = "ACTIVE_PROMISE",
+    COLLECTION_PAUSED = "COLLECTION_PAUSED",
+    NO_DUE_DATE_ON_RECORD = "NO_DUE_DATE_ON_RECORD",
+    NO_PAYMENT_HISTORY = "NO_PAYMENT_HISTORY",
+    INVOICE_SETTLED = "INVOICE_SETTLED",
+    BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED",
+    ANALYSIS_UNAVAILABLE = "ANALYSIS_UNAVAILABLE"
+}
+export enum RecommendationSource {
+    POLICY_ONLY = "POLICY_ONLY",
+    LLM = "LLM"
+}
+export enum RecommendationStatus {
+    PENDING_REVIEW = "PENDING_REVIEW",
+    APPROVED = "APPROVED",
+    SKIPPED = "SKIPPED",
+    DISMISSED = "DISMISSED",
+    SUPERSEDED = "SUPERSEDED",
+    EXPIRED = "EXPIRED"
 }
 export enum SyncScope {
     FULL = "FULL",
@@ -3028,4 +3701,9 @@ export enum SyncStatus {
 export enum UpdateMembershipRequestRole {
     ADMIN = "ADMIN",
     MEMBER = "MEMBER"
+}
+export enum Urgency {
+    LOW = "LOW",
+    MEDIUM = "MEDIUM",
+    HIGH = "HIGH"
 }

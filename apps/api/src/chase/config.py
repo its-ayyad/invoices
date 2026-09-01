@@ -96,18 +96,42 @@ class Settings(BaseSettings):
     clerk_jwks_cache_seconds: int = 3600
 
     # --- 3 AI (Phase 4) -------------------------------------------------------
-    llm_provider: str = "openai"
-    openai_api_key: SecretStr = SecretStr("")
-    ai_model: str = ""
-    ai_model_classifier: str = ""
-    ai_prompt_version: str = "v1"
+    #
+    # `ai_enabled` defaults to FALSE. The receivables product is deterministic
+    # and complete without a model; AI is an addition to it, and a deployment
+    # that has not deliberately turned it on should not be calling a third party
+    # with a customer's ledger.
+    #
+    # Nothing in this block can prevent the application from starting. A missing
+    # or unpaid key disables a feature, never the product -- refusing to boot
+    # would take down invoicing to protect an optional capability.
+    ai_enabled: bool = False
+    ai_provider: Literal["gemini", "fake"] = "fake"
+    gemini_api_key: SecretStr = SecretStr("")
+    #: Informational, and it drives one guard: free-tier content may be used by
+    #: Google to improve its products, which is acceptable for synthetic sandbox
+    #: data and not for a customer's real ledger.
+    gemini_api_tier: Literal["free", "paid"] = "free"
+    ai_model: str = "gemini-3.5-flash-lite"
+    ai_model_classifier: str = "gemini-3.1-flash-lite"
+    # The two prompts version INDEPENDENTLY. A single shared setting silently
+    # coupled them: bumping the recommendation prompt to v2 redirected the
+    # message generator to a `message.v2.md` that does not exist, and drafting
+    # failed at run time. They change for unrelated reasons and now say so.
+    #
+    # Prompts are versioned rather than edited -- the version is stored on every
+    # recommendation and every usage row, so editing a shipped prompt in place
+    # would make already-recorded decisions unreproducible.
+    #: v2 added the rule telling the model that `needs_human_approval` is advisory.
+    ai_recommendation_prompt_version: str = "v2"
+    #: v1 is current: the message prompt has not needed a change.
+    ai_message_prompt_version: str = "v1"
     ai_max_tokens: int = 1024
     ai_timeout_seconds: int = 20
     ai_max_retries: int = 1
     ai_min_confidence: float = 0.60
     ai_promise_confidence: float = 0.75
     ai_monthly_token_budget_per_org: int = 2_000_000
-    ai_enabled: bool = True
 
     # --- 4 QuickBooks (Phase 2) ----------------------------------------------
     quickbooks_client_id: str = ""
@@ -206,6 +230,41 @@ class Settings(BaseSettings):
     @property
     def is_local(self) -> bool:
         return self.app_env in ("local", "test")
+
+    @property
+    def ai_free_tier_outside_development(self) -> bool:
+        """A free-tier key pointed at a real deployment.
+
+        Google states free-tier content may be used to improve its products.
+        That is fine for the synthetic data local and test environments use, and
+        unacceptable for a customer's real ledger -- so this combination
+        disables AI for the process rather than sending the data.
+        """
+        return self.ai_provider == "gemini" and self.gemini_api_tier == "free" and not self.is_local
+
+    @property
+    def ai_active(self) -> bool:
+        """Whether this process may call a model at all.
+
+        Three independent reasons to say no, and each disables the *feature*.
+        The application starts either way.
+        """
+        if not self.ai_enabled:
+            return False
+        if self.ai_provider == "gemini" and not self.gemini_api_key.get_secret_value():
+            return False
+        return not self.ai_free_tier_outside_development
+
+    @property
+    def ai_disabled_reason(self) -> str | None:
+        """Why AI is off, for a startup log line and the Action Center banner."""
+        if not self.ai_enabled:
+            return "ai_disabled_by_configuration"
+        if self.ai_provider == "gemini" and not self.gemini_api_key.get_secret_value():
+            return "gemini_api_key_absent"
+        if self.ai_free_tier_outside_development:
+            return "free_tier_refused_outside_development"
+        return None
 
     @property
     def cors_origin_list(self) -> list[str]:

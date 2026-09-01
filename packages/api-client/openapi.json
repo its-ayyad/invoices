@@ -106,6 +106,21 @@
         "title": "AccountingProviderName",
         "type": "string"
       },
+      "Action": {
+        "description": "The complete, closed vocabulary of collection actions (AI.md 3).\n\nAll eight are declared even though Phase 4 can only *reach* five: the\nvocabulary is the contract, and the validator rejects any action the policy\ndid not allow. An unreachable action arriving from a model is therefore a\nlogged violation rather than an accepted answer.\n\n``SEND_FIRM_REMINDER``, ``FLAG_DISPUTE`` and ``FLAG_PAYMENT_PROMISE`` are\ngranted only by rules P10-P12 and P2-P3, which read tables that arrive in\nPhase 5.",
+        "enum": [
+          "NO_ACTION",
+          "SEND_FRIENDLY_REMINDER",
+          "SEND_PROFESSIONAL_REMINDER",
+          "SEND_FIRM_REMINDER",
+          "PAUSE_COLLECTION",
+          "FLAG_DISPUTE",
+          "FLAG_PAYMENT_PROMISE",
+          "REQUEST_OWNER_REVIEW"
+        ],
+        "title": "Action",
+        "type": "string"
+      },
       "ActorType": {
         "description": "Who performed an audited action.",
         "enum": [
@@ -193,6 +208,38 @@
         ],
         "title": "ApprovalMode",
         "type": "string"
+      },
+      "ApproveRecommendationRequest": {
+        "additionalProperties": false,
+        "description": "What the human signed off on.\n\nThe edited text is stored on the ``collection_actions`` row rather than\noverwriting the draft, so the record of what a person approved survives\nindependently of what the model proposed.",
+        "properties": {
+          "edited_body": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited Body"
+          },
+          "edited_subject": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited Subject"
+          }
+        },
+        "title": "ApproveRecommendationRequest",
+        "type": "object"
       },
       "AttentionItemResponse": {
         "additionalProperties": false,
@@ -372,6 +419,105 @@
           "created_at"
         ],
         "title": "AuditLogResponse",
+        "type": "object"
+      },
+      "CollectionActionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "action_type": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "edited_body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited Body"
+          },
+          "edited_subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edited Subject"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "recommendation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommendation Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "invoice_id",
+          "recommendation_id",
+          "action_type",
+          "status",
+          "approved_by_id",
+          "approved_at",
+          "edited_subject",
+          "edited_body",
+          "created_at"
+        ],
+        "title": "CollectionActionResponse",
         "type": "object"
       },
       "ConnectResponse": {
@@ -1163,6 +1309,17 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "GuardOutcome": {
+        "description": "Where the draft the user is about to read actually came from.\n\nShown in the UI. Approving a deterministic template while believing it was\ntailored to the customer is a small deception, and this is what prevents it.",
+        "enum": [
+          "PASSED",
+          "REGENERATED",
+          "TEMPLATE_FALLBACK",
+          "NOT_APPLICABLE"
+        ],
+        "title": "GuardOutcome",
+        "type": "string"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1936,6 +2093,30 @@
         "title": "ReadinessResponse",
         "type": "object"
       },
+      "ReasonCode": {
+        "description": "Machine-readable justification. Closed by design.\n\nReason codes drive UI copy and analytics, so free text is rejected. Two of\nthese exist specifically so a recommendation driven by an *absent* fact can\nsay so out loud rather than borrowing a code that asserts something untrue:\n``NO_DUE_DATE_ON_RECORD`` and ``NO_PAYMENT_HISTORY``.",
+        "enum": [
+          "INVOICE_OVERDUE",
+          "APPROACHING_DUE_DATE",
+          "FIRST_REMINDER",
+          "PREVIOUS_REMINDERS_IGNORED",
+          "WITHIN_NORMAL_PAYMENT_WINDOW",
+          "CUSTOMER_PAYMENT_PATTERN_EXCEEDED",
+          "HIGH_VALUE_RELATIONSHIP",
+          "PARTIAL_PAYMENT_RECEIVED",
+          "PROMISE_BROKEN",
+          "ACTIVE_DISPUTE",
+          "ACTIVE_PROMISE",
+          "COLLECTION_PAUSED",
+          "NO_DUE_DATE_ON_RECORD",
+          "NO_PAYMENT_HISTORY",
+          "INVOICE_SETTLED",
+          "BUDGET_EXHAUSTED",
+          "ANALYSIS_UNAVAILABLE"
+        ],
+        "title": "ReasonCode",
+        "type": "string"
+      },
       "ReceivablesSummaryResponse": {
         "additionalProperties": false,
         "description": "One currency's figures.\n\nNever a cross-currency total: adding 1,000 USD to 1,000 EUR produces 2,000\nof nothing, and converting would require an exchange rate we have no source\nor policy for.",
@@ -1995,6 +2176,325 @@
         ],
         "title": "ReceivablesSummaryResponse",
         "type": "object"
+      },
+      "RecommendationDraftResponse": {
+        "additionalProperties": false,
+        "description": "The message, and where its words came from.\n\n``guard_outcome`` is required precisely so no client can render this\nwithout it.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "guard_outcome": {
+            "$ref": "#/components/schemas/GuardOutcome"
+          },
+          "guard_violations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Guard Violations",
+            "type": "array"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "body",
+          "guard_outcome"
+        ],
+        "title": "RecommendationDraftResponse",
+        "type": "object"
+      },
+      "RecommendationEvidenceResponse": {
+        "additionalProperties": false,
+        "description": "What the decision was made from -- the invoice's state at that moment.\n\nDeliberately a *snapshot*, read from the stored fact blob rather than from\nthe live ledger. A recommendation explains itself only if it shows the\nfacts it actually saw; showing today's figures beside yesterday's decision\nwould make a correct decision look wrong.",
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "$ref": "#/components/schemas/Action"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "applied_rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Applied Rules",
+            "type": "array"
+          },
+          "average_payment_delay_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Payment Delay Days"
+          },
+          "balance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "days_overdue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Overdue"
+          },
+          "is_partially_paid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Partially Paid"
+          },
+          "previous_reminder_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Reminder Count"
+          },
+          "skipped_rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped Rules",
+            "type": "array"
+          }
+        },
+        "title": "RecommendationEvidenceResponse",
+        "type": "object"
+      },
+      "RecommendationListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_disabled_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Disabled Reason"
+          },
+          "ai_enabled": {
+            "default": true,
+            "title": "Ai Enabled",
+            "type": "boolean"
+          },
+          "budget_exhausted": {
+            "default": false,
+            "title": "Budget Exhausted",
+            "type": "boolean"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/RecommendationResponse"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "RecommendationListResponse",
+        "type": "object"
+      },
+      "RecommendationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/Action"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_id": {
+            "format": "uuid",
+            "title": "Customer Id",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecommendationDraftResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/RecommendationEvidenceResponse"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InvoiceResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Version"
+          },
+          "reason_codes": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonCode"
+            },
+            "title": "Reason Codes",
+            "type": "array"
+          },
+          "reason_summary": {
+            "title": "Reason Summary",
+            "type": "string"
+          },
+          "recommended_send_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Send At"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RecommendationSource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecommendationStatus"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/OrgTone"
+          },
+          "urgency": {
+            "$ref": "#/components/schemas/Urgency"
+          }
+        },
+        "required": [
+          "id",
+          "invoice_id",
+          "customer_id",
+          "customer_name",
+          "action",
+          "urgency",
+          "tone",
+          "confidence",
+          "reason_codes",
+          "reason_summary",
+          "source",
+          "status",
+          "created_at",
+          "evidence"
+        ],
+        "title": "RecommendationResponse",
+        "type": "object"
+      },
+      "RecommendationSource": {
+        "description": "Whether a model was involved.\n\nSurfaced in the UI: a user approving a message is entitled to know whether\nanything reasoned about it, or whether the policy alone decided.",
+        "enum": [
+          "POLICY_ONLY",
+          "LLM"
+        ],
+        "title": "RecommendationSource",
+        "type": "string"
+      },
+      "RecommendationStatus": {
+        "enum": [
+          "PENDING_REVIEW",
+          "APPROVED",
+          "SKIPPED",
+          "DISMISSED",
+          "SUPERSEDED",
+          "EXPIRED"
+        ],
+        "title": "RecommendationStatus",
+        "type": "string"
       },
       "SummaryResponse": {
         "additionalProperties": false,
@@ -2296,6 +2796,15 @@
         },
         "title": "UpdateOrganizationRequest",
         "type": "object"
+      },
+      "Urgency": {
+        "enum": [
+          "LOW",
+          "MEDIUM",
+          "HIGH"
+        ],
+        "title": "Urgency",
+        "type": "string"
       },
       "UserResponse": {
         "additionalProperties": false,
@@ -4391,6 +4900,397 @@
         "summary": "Invoices needing collection action, ranked by exposure",
         "tags": [
           "receivables"
+        ]
+      }
+    },
+    "/api/v1/recommendations": {
+      "get": {
+        "description": "A read. No generation happens here, whatever the feed looks like.",
+        "operationId": "list_recommendations_api_v1_recommendations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pending recommendations, newest first",
+        "tags": [
+          "recommendations"
+        ]
+      }
+    },
+    "/api/v1/recommendations/invoices/{invoice_id}/regenerate": {
+      "post": {
+        "description": "Enqueue. The request never waits on a model, and never bypasses a ceiling.",
+        "operationId": "regenerate_api_v1_recommendations_invoices__invoice_id__regenerate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask for a fresh recommendation for one invoice",
+        "tags": [
+          "recommendations"
+        ]
+      }
+    },
+    "/api/v1/recommendations/{recommendation_id}": {
+      "get": {
+        "operationId": "get_recommendation_api_v1_recommendations__recommendation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recommendation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recommendation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One recommendation, with its evidence",
+        "tags": [
+          "recommendations"
+        ]
+      }
+    },
+    "/api/v1/recommendations/{recommendation_id}/approve": {
+      "post": {
+        "description": "Turn a proposal into a decision. **Nothing is sent.**\n\nThe approved text is written to ``collection_actions``, not back onto the\nrecommendation: the record of what a person approved has to survive\nindependently of what the model proposed, or a retry could re-read the\noriginal and discard an edit someone made by hand.",
+        "operationId": "approve_recommendation_api_v1_recommendations__recommendation_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recommendation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recommendation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveRecommendationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionActionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve a recommendation, recording what the human signed off on",
+        "tags": [
+          "recommendations"
+        ]
+      }
+    },
+    "/api/v1/recommendations/{recommendation_id}/dismiss": {
+      "post": {
+        "operationId": "dismiss_recommendation_api_v1_recommendations__recommendation_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recommendation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recommendation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss this recommendation",
+        "tags": [
+          "recommendations"
+        ]
+      }
+    },
+    "/api/v1/recommendations/{recommendation_id}/skip": {
+      "post": {
+        "operationId": "skip_recommendation_api_v1_recommendations__recommendation_id__skip_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "recommendation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Recommendation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skip this recommendation for now",
+        "tags": [
+          "recommendations"
         ]
       }
     },

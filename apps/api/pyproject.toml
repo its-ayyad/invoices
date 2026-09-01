@@ -36,6 +36,17 @@ dependencies = [
   "svix==2.0.0",
   "structlog==26.1.0",
   "httpx==0.28.1",
+  # Phase 4. The ONLY package that talks to a model, and it is imported from
+  # exactly one module (`providers/ai/gemini/client.py`), enforced by
+  # `tools/lint_provider_imports.py`. That is what makes the production swap to
+  # OpenAI a configuration change rather than a rewrite.
+  #
+  # Verified 2026-08-28: google-genai 2.20.0 constrains `websockets<17`, which
+  # downgrades the transitive pin uvicorn[standard] would otherwise resolve.
+  # uvicorn requires `websockets>=10.4`, so 16.1.1 satisfies both -- the
+  # downgrade is a resolver consequence, not a compatibility break.
+  "google-genai==2.20.0",
+  "websockets==16.1.1",
 ]
 
 [dependency-groups]

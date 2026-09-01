@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from celery import Celery, Task
+from celery.schedules import crontab
 from celery.signals import setup_logging, task_postrun, task_prerun
 
 from chase.config import get_settings
@@ -31,6 +32,7 @@ celery_app = Celery(
         "chase.workers.tasks",
         "chase.workers.sync_tasks",
         "chase.workers.metrics_tasks",
+        "chase.workers.recommendation_tasks",
     ],
 )
 
@@ -91,6 +93,14 @@ celery_app.conf.beat_schedule = {
     "reconcile-accounting-connections": {
         "task": "chase.workers.sync_tasks.reconcile_connections",
         "schedule": max(60.0, settings.quickbooks_sync_interval_minutes * 60.0),
+    },
+    # Overnight, so a business owner opens the Action Center to decisions made
+    # against the previous day's closing ledger rather than to an empty feed.
+    # The `fact_hash` gate inside the service means an unchanged ledger costs
+    # indexed queries and no tokens.
+    "sweep-collection-recommendations": {
+        "task": "chase.workers.recommendation_tasks.sweep_all_organizations",
+        "schedule": crontab(hour=6, minute=0),
     },
     "refresh-clerk-jwks": {
         "task": "chase.workers.tasks.refresh_clerk_jwks",

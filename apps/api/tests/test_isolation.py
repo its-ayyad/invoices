@@ -61,6 +61,18 @@ COVERED_ROUTES: dict[str, str] = {
     "GET /api/v1/customers/{customer_id}/invoices": "cross_tenant",
     "GET /api/v1/customers/{customer_id}/payments": "cross_tenant",
     "GET /api/v1/receivables/attention": "scoped_listing",
+    # Phase 4. The recommendation routes carry more than a row id: a
+    # recommendation embeds another organization's balance and days-overdue in
+    # its stored fact blob, so a leak here discloses the ledger itself, not
+    # merely the existence of a record.
+    "GET /api/v1/recommendations": "scoped_listing",
+    "GET /api/v1/recommendations/{recommendation_id}": "cross_tenant",
+    "POST /api/v1/recommendations/{recommendation_id}/approve": "cross_tenant",
+    "POST /api/v1/recommendations/{recommendation_id}/skip": "cross_tenant",
+    "POST /api/v1/recommendations/{recommendation_id}/dismiss": "cross_tenant",
+    # The invoice id is client-supplied, and this route can cost money -- one
+    # org must not be able to spend another's AI budget.
+    "POST /api/v1/recommendations/invoices/{invoice_id}/regenerate": "cross_tenant",
 }
 
 
@@ -644,3 +656,141 @@ async def test_filtering_by_another_orgs_customer_is_404(
         headers=auth(two_ledgers["token_a"]),
     )
     assert response.status_code == 404
+
+
+# --- Phase 4: collection intelligence ----------------------------------------
+
+
+def seed_recommendation(organization_id: str, ledger: dict[str, str], *, balance: str) -> str:
+    """A pending recommendation carrying a fact blob, as the owner role.
+
+    ``balance`` mirrors that organization's own seeded invoice, so each blob
+    holds a figure unique to its tenant -- which is what lets the listing test
+    assert the *other* org's number never appears.
+    """
+    import uuid as _uuid
+
+    recommendation_id = str(_uuid.uuid4())
+    engine = owner_engine()
+    with engine.connect() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO ai_recommendations (id, organization_id, invoice_id, customer_id,"
+                " action, urgency, tone, confidence, reason_codes, reason_summary, source,"
+                " facts, fact_hash, allowed_actions, draft_subject, draft_body, guard_outcome,"
+                " status) VALUES (:rid, :oid, :iid, :cid, 'SEND_PROFESSIONAL_REMINDER',"
+                " 'MEDIUM', 'PROFESSIONAL', 0.820, '{INVOICE_OVERDUE}', 'Overdue.',"
+                " 'POLICY_ONLY', CAST(:facts AS jsonb), :hash,"
+                " '{NO_ACTION,SEND_PROFESSIONAL_REMINDER}', 'Invoice INV', 'Body',"
+                " 'PASSED', 'PENDING_REVIEW')"
+            ),
+            {
+                "rid": recommendation_id,
+                "oid": organization_id,
+                "iid": ledger["invoice_id"],
+                "cid": ledger["customer_id"],
+                "facts": ('{"invoice": {"days_overdue": 30, "balance": "' + balance + '"}}'),
+                "hash": f"hash-{organization_id[:8]}",
+            },
+        )
+        connection.commit()
+    engine.dispose()
+    return recommendation_id
+
+
+@pytest.fixture
+def two_action_centers(two_ledgers: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **two_ledgers,
+        "recommendation_a": seed_recommendation(
+            two_ledgers["org_a"]["id"], two_ledgers["a"], balance="1000.00"
+        ),
+        "recommendation_b": seed_recommendation(
+            two_ledgers["org_b"]["id"], two_ledgers["b"], balance="7777.00"
+        ),
+    }
+
+
+async def test_action_center_shows_only_your_own(
+    client: Any, two_action_centers: dict[str, Any]
+) -> None:
+    body = (
+        await client.get("/api/v1/recommendations", headers=auth(two_action_centers["token_a"]))
+    ).json()
+    ids = {item["id"] for item in body["data"]}
+
+    assert two_action_centers["recommendation_a"] in ids
+    assert two_action_centers["recommendation_b"] not in ids
+    # The evidence blob is the real payload here: org B's balance must not
+    # appear anywhere in org A's response.
+    assert "7777.00" not in str(body), "another org's balance leaked through the fact blob"
+
+
+async def test_org_b_cannot_read_org_a_recommendation(
+    client: Any, two_action_centers: dict[str, Any]
+) -> None:
+    stolen = await client.get(
+        f"/api/v1/recommendations/{two_action_centers['recommendation_a']}",
+        headers=auth(two_action_centers["token_b"]),
+    )
+    assert stolen.status_code == 404, "must be 404, never 403 -- no enumeration oracle"
+
+
+async def test_org_b_cannot_approve_org_a_recommendation(
+    client: Any, two_action_centers: dict[str, Any]
+) -> None:
+    """The most consequential cross-tenant write available in this phase."""
+    stolen = await client.post(
+        f"/api/v1/recommendations/{two_action_centers['recommendation_a']}/approve",
+        json={},
+        headers=auth(two_action_centers["token_b"]),
+    )
+    assert stolen.status_code == 404
+
+    engine = owner_engine()
+    with engine.connect() as connection:
+        status = connection.execute(
+            text("SELECT status FROM ai_recommendations WHERE id = :rid"),
+            {"rid": two_action_centers["recommendation_a"]},
+        ).scalar_one()
+        actions = connection.execute(text("SELECT count(*) FROM collection_actions")).scalar_one()
+    engine.dispose()
+
+    assert status == "PENDING_REVIEW", "org A's recommendation must be untouched"
+    assert actions == 0, "no collection action may exist for a cross-tenant approval"
+
+
+@pytest.mark.parametrize("route", ["skip", "dismiss"])
+async def test_org_b_cannot_resolve_org_a_recommendation(
+    client: Any, two_action_centers: dict[str, Any], route: str
+) -> None:
+    stolen = await client.post(
+        f"/api/v1/recommendations/{two_action_centers['recommendation_a']}/{route}",
+        headers=auth(two_action_centers["token_b"]),
+    )
+    assert stolen.status_code == 404
+
+    engine = owner_engine()
+    with engine.connect() as connection:
+        status = connection.execute(
+            text("SELECT status FROM ai_recommendations WHERE id = :rid"),
+            {"rid": two_action_centers["recommendation_a"]},
+        ).scalar_one()
+    engine.dispose()
+    assert status == "PENDING_REVIEW"
+
+
+async def test_org_b_cannot_spend_org_a_budget_by_regenerating(
+    client: Any, two_ledgers: dict[str, Any]
+) -> None:
+    """Regeneration is the one route that can cost money.
+
+    Aimed at another tenant's invoice it must 404 at the ownership check, before
+    the AI-enabled check -- otherwise the response distinguishes "not yours"
+    from "AI is off", which is an enumeration oracle for invoice ids.
+    """
+    stolen = await client.post(
+        f"/api/v1/recommendations/invoices/{two_ledgers['a']['invoice_id']}/regenerate",
+        headers=auth(two_ledgers["token_b"]),
+    )
+    assert stolen.status_code == 404
