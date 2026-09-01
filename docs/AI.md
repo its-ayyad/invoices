@@ -179,7 +179,14 @@ There is **no amount, date-of-invoice, customer identity, or invoice status fiel
 2. action ∈ allowed_actions                                    → else FALLBACK + log VIOLATION
 3. recommended_send_at ∈ [now, now + 30 days]                  → else clamp
 4. recommended_send_at outside org quiet hours                 → else shift to next window
-5. needs_human_approval is forced True in V1 regardless of output
+5. needs_human_approval is forced True — **unconditionally, and on every path
+   out of the validator**. The model's value is advisory: it is read once to
+   record whether the model *attempted* to lower the bar, then discarded. The
+   field stays in the output schema for observability, and its schema
+   description says so, so the model is not invited to believe it does
+   something. Live Gemini returned `false` here on 2026-09-01; the answer was
+   kept, the field was still `True`, and `attempted_to_skip_approval` was
+   logged. Prompt v2 states the rule explicitly.
 6. tone consistent with action (FIRM action cannot carry FRIENDLY tone)
 7. confidence < AI_MIN_CONFIDENCE                              → downgrade to REQUEST_OWNER_REVIEW
 ```

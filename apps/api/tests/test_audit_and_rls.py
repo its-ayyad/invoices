@@ -34,6 +34,11 @@ AUDIT_EXEMPT: dict[str, str] = {
         "enqueue-only and signature-authenticated; the sync the worker triggers "
         "writes sync.completed once authoritative data has actually been re-fetched"
     ),
+    "POST /api/v1/recommendations/invoices/{invoice_id}/regenerate": (
+        "enqueue-only; the request expresses an intent to re-decide, and the "
+        "recommendation it produces is itself the durable record of what was "
+        "decided. Auditing the click would log an intent, not an event"
+    ),
 }
 
 
@@ -76,7 +81,78 @@ EXPECTED_AUDIT_ACTIONS: dict[str, str] = {
         "integration.authorization_started"
     ),
     "POST /api/v1/integrations/accounting/disconnect": "integration.disconnected",
+    # Phase 4. Approving is the moment an AI proposal becomes a human decision,
+    # which is precisely the kind of event an audit log exists for -- it records
+    # who accepted what, and whether they edited it first.
+    "POST /api/v1/recommendations/{recommendation_id}/approve": "collection_action.approved",
+    "POST /api/v1/recommendations/{recommendation_id}/skip": "recommendation.skipped",
+    "POST /api/v1/recommendations/{recommendation_id}/dismiss": "recommendation.dismissed",
 }
+
+
+def seed_recommendation_for_audit(organization_id: str) -> list[str]:
+    """One customer, one invoice, and three pending recommendations.
+
+    Three because approve, skip, and dismiss each resolve the row they act on --
+    one recommendation cannot exercise all three, and the partial unique index
+    permits only one live recommendation per invoice, so each gets its own.
+    """
+    import uuid as _uuid
+
+    customer_id = str(_uuid.uuid4())
+    recommendation_ids: list[str] = []
+
+    engine = owner_engine()
+    with engine.connect() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO customers (id, organization_id, provider, external_id, name,"
+                " currency) VALUES (:cid, :oid, 'QUICKBOOKS', 'cust-audit', 'Audit Co', 'USD')"
+            ),
+            {"cid": customer_id, "oid": organization_id},
+        )
+        for index in range(3):
+            invoice_id = str(_uuid.uuid4())
+            recommendation_id = str(_uuid.uuid4())
+            connection.execute(
+                text(
+                    "INSERT INTO invoices (id, organization_id, customer_id, provider,"
+                    " external_id, invoice_number, amount, balance, currency, issue_date,"
+                    " due_date, status) VALUES (:iid, :oid, :cid, 'QUICKBOOKS', :ext, :num,"
+                    " '500.00', '500.00', 'USD', CURRENT_DATE - 60, CURRENT_DATE - 30,"
+                    " 'OPEN')"
+                ),
+                {
+                    "iid": invoice_id,
+                    "oid": organization_id,
+                    "cid": customer_id,
+                    "ext": f"inv-audit-{index}",
+                    "num": f"AUDIT-{index}",
+                },
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO ai_recommendations (id, organization_id, invoice_id,"
+                    " customer_id, action, urgency, tone, confidence, reason_codes,"
+                    " reason_summary, source, facts, fact_hash, allowed_actions,"
+                    " draft_subject, draft_body, guard_outcome, status)"
+                    " VALUES (:rid, :oid, :iid, :cid, 'SEND_PROFESSIONAL_REMINDER', 'MEDIUM',"
+                    " 'PROFESSIONAL', 0.820, '{INVOICE_OVERDUE}', 'Overdue.', 'POLICY_ONLY',"
+                    " '{}'::jsonb, :hash, '{NO_ACTION,SEND_PROFESSIONAL_REMINDER}',"
+                    " 'Invoice AUDIT', 'Body', 'PASSED', 'PENDING_REVIEW')"
+                ),
+                {
+                    "rid": recommendation_id,
+                    "oid": organization_id,
+                    "iid": invoice_id,
+                    "cid": customer_id,
+                    "hash": f"hash-audit-{index}",
+                },
+            )
+            recommendation_ids.append(recommendation_id)
+        connection.commit()
+    engine.dispose()
+    return recommendation_ids
 
 
 async def test_all_expected_audit_actions_are_written(
@@ -130,6 +206,19 @@ async def test_all_expected_audit_actions_are_written(
         f"/api/v1/memberships/{target['id']}", json={"role": "ADMIN"}, headers=auth(token)
     )
     await client.delete(f"/api/v1/memberships/{target['id']}", headers=auth(token))
+
+    # Phase 4: approve, skip, dismiss. Seeded directly rather than generated --
+    # this suite is about audit coverage, and routing through a model would make
+    # it fail for reasons that have nothing to do with auditing.
+    approve_id, skip_id, dismiss_id = seed_recommendation_for_audit(
+        owner_context["organization"]["id"]
+    )
+    approved = await client.post(
+        f"/api/v1/recommendations/{approve_id}/approve", json={}, headers=auth(token)
+    )
+    assert approved.status_code == 201, approved.text
+    await client.post(f"/api/v1/recommendations/{skip_id}/skip", headers=auth(token))
+    await client.post(f"/api/v1/recommendations/{dismiss_id}/dismiss", headers=auth(token))
 
     await client.delete("/api/v1/organizations/current", headers=auth(token))
 

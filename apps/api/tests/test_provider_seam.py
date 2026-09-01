@@ -176,3 +176,77 @@ def test_authorization_url_omits_pkce_when_no_challenge_is_supplied() -> None:
 def test_the_pinned_minor_version_is_sent_and_is_at_least_75() -> None:
     """Below 75 is ignored by Intuit; omitting it falls back to the 2014 schema."""
     assert get_settings().quickbooks_minor_version >= 75
+
+
+# ---------------------------------------------------------------------------
+# The AI half of the same rule (Phase 4)
+# ---------------------------------------------------------------------------
+
+
+def test_no_domain_code_imports_the_gemini_adapter() -> None:
+    """**Exit criterion.** Migrating to OpenAI must stay a configuration change.
+
+    Covered by the same linter run as the QuickBooks rule; asserted separately
+    because it is a separate promise, made to a different future change.
+    """
+    result = run_linter(API_ROOT / "src" / "chase")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_the_ai_rule_fails_on_its_own_deliberate_fixture() -> None:
+    """A worker naming ``GeminiProvider`` directly must fail the build.
+
+    ``workers/`` is the likeliest place for the leak, because it is the one
+    package that actually wants a model.
+    """
+    fixture = FIXTURES / "workers" / "leaky_ai_import.py"
+    assert fixture.exists(), "the deliberately-violating AI fixture must exist"
+
+    result = run_linter(fixture)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "chase.providers.ai.gemini" in result.stdout + result.stderr
+
+
+def test_the_fake_provider_satisfies_the_protocol() -> None:
+    """CI's provider is a real implementation, not a mock (plan D5)."""
+    from chase.providers.ai.base import AIProvider
+    from chase.providers.ai.fake import FakeAIProvider
+
+    assert isinstance(FakeAIProvider(), AIProvider)
+
+
+def test_the_registry_returns_nothing_when_ai_is_disabled() -> None:
+    """AI off is a configuration, not an incident -- so no exception."""
+    from chase.config import Settings
+    from chase.providers.ai.registry import get_ai_provider
+
+    settings = Settings(ai_enabled=False)
+    assert get_ai_provider(settings) is None
+    assert settings.ai_disabled_reason == "ai_disabled_by_configuration"
+
+
+def test_the_registry_declines_a_free_tier_key_outside_development() -> None:
+    """Google may use free-tier content to improve its products.
+
+    Acceptable for the synthetic data local and test use; not acceptable for a
+    customer's real ledger. The feature switches off; the application does not.
+    """
+    from chase.config import Settings
+    from chase.providers.ai.registry import get_ai_provider
+
+    settings = Settings(
+        app_env="staging",
+        ai_enabled=True,
+        ai_provider="gemini",
+        gemini_api_tier="free",
+        gemini_api_key="not-a-real-key",
+        clerk_issuer="https://example.clerk.accounts.dev",
+        clerk_authorized_parties="https://app.example.com",
+        clerk_webhook_secret="whsec_test",
+        clerk_secret_key="sk_test",
+        app_secret="x" * 32,
+        encryption_key="A" * 44,
+        cors_origins="https://app.example.com",
+    )
+    assert settings.ai_disabled_reason == "free_tier_refused_outside_development"
+    assert get_ai_provider(settings) is None

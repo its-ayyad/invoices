@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _now: Callable[[], datetime] = lambda: datetime.now(UTC)  # noqa: E731
 
@@ -43,7 +43,27 @@ def today_in(timezone: str) -> date:
     Phase 4's policy engine reads this; it lives here so there is exactly one
     implementation when it does.
     """
-    return utc_now().astimezone(ZoneInfo(timezone)).date()
+    return date_in(utc_now(), timezone)
+
+
+def date_in(moment: datetime, timezone: str) -> date:
+    """The calendar date a given instant falls on, in a given timezone.
+
+    Split out from ``today_in`` because a decision must be evaluated against the
+    instant it was made at, not against whenever the code happens to run.
+    ``CollectionFacts`` carries one ``as_of`` instant and derives its ``today``
+    through here, so the two can never disagree -- which is what makes a
+    recommendation reproducible instead of dependent on the wall clock.
+
+    An unresolvable timezone degrades to UTC rather than raising: a bad IANA
+    name should cost a few hours of accuracy on a date, not take down the
+    decision path entirely.
+    """
+    try:
+        zone = ZoneInfo(timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        return moment.astimezone(UTC).date()
+    return moment.astimezone(zone).date()
 
 
 def in_seconds(seconds: float) -> datetime:

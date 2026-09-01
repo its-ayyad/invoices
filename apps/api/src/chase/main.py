@@ -32,6 +32,7 @@ from chase.api.v1.routers import (
     memberships,
     organizations,
     receivables,
+    recommendations,
 )
 from chase.api.v1.webhooks import clerk, quickbooks
 from chase.config import Settings, get_settings
@@ -284,6 +285,7 @@ def _register_routes(app: FastAPI) -> None:
     app.include_router(invoices.router, prefix=API_V1_PREFIX)
     app.include_router(customers.router, prefix=API_V1_PREFIX)
     app.include_router(receivables.router, prefix=API_V1_PREFIX)
+    app.include_router(recommendations.router, prefix=API_V1_PREFIX)
     app.include_router(clerk.router, prefix=API_V1_PREFIX)
     app.include_router(quickbooks.router, prefix=API_V1_PREFIX)
 

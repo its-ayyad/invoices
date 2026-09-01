@@ -74,6 +74,20 @@ def _configure_test_environment() -> None:
     # set`, raised deep inside token storage) plus ~17 cascading failures.
     os.environ["ENCRYPTION_KEY"] = "Y2hhc2UtdGVzdC1lbmNyeXB0aW9uLWtleS0zMmJ5dGU="
     os.environ["EMAIL_PROVIDER"] = "console"
+    # AI off, and the fake provider selected -- pinned here rather than left to
+    # `.env` for the same reason as ENCRYPTION_KEY above. `.env` is gitignored,
+    # so a suite that inherited the developer's AI settings would assert one
+    # thing locally and another in CI, and the tests that check the disabled
+    # path would pass or fail depending on whose machine ran them.
+    #
+    # No test may reach a real provider. The suite that needs a model uses
+    # `FakeAIProvider` explicitly; nothing here can call out.
+    os.environ["AI_ENABLED"] = "false"
+    os.environ["AI_PROVIDER"] = "fake"
+    os.environ["GEMINI_API_KEY"] = ""
+    os.environ["AI_MIN_CONFIDENCE"] = "0.60"
+    os.environ["AI_MONTHLY_TOKEN_BUDGET_PER_ORG"] = "2000000"
+    os.environ["RATE_LIMIT_AI_PER_HOUR"] = "100000"
     # Effectively off. Rate limiting has its own tests; leaving production limits
     # on would make an unrelated test flake the moment the suite grows.
     os.environ["RATE_LIMIT_API_PER_MIN"] = "100000"

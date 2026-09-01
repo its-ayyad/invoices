@@ -166,3 +166,121 @@ def pg_enum(enum_class: type[StrEnum], name: str) -> SAEnum:
         create_type=False,
         values_callable=lambda enum: [member.value for member in enum],
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 — collection intelligence
+# ---------------------------------------------------------------------------
+
+
+class Action(StrEnum):
+    """The complete, closed vocabulary of collection actions (AI.md 3).
+
+    All eight are declared even though Phase 4 can only *reach* five: the
+    vocabulary is the contract, and the validator rejects any action the policy
+    did not allow. An unreachable action arriving from a model is therefore a
+    logged violation rather than an accepted answer.
+
+    ``SEND_FIRM_REMINDER``, ``FLAG_DISPUTE`` and ``FLAG_PAYMENT_PROMISE`` are
+    granted only by rules P10-P12 and P2-P3, which read tables that arrive in
+    Phase 5.
+    """
+
+    NO_ACTION = "NO_ACTION"
+    SEND_FRIENDLY_REMINDER = "SEND_FRIENDLY_REMINDER"
+    SEND_PROFESSIONAL_REMINDER = "SEND_PROFESSIONAL_REMINDER"
+    SEND_FIRM_REMINDER = "SEND_FIRM_REMINDER"
+    PAUSE_COLLECTION = "PAUSE_COLLECTION"
+    FLAG_DISPUTE = "FLAG_DISPUTE"
+    FLAG_PAYMENT_PROMISE = "FLAG_PAYMENT_PROMISE"
+    REQUEST_OWNER_REVIEW = "REQUEST_OWNER_REVIEW"
+
+
+#: Actions that put a message in front of a customer. Used by the message
+#: generator and by the UI to decide whether a draft is even relevant.
+SENDING_ACTIONS = frozenset(
+    {
+        Action.SEND_FRIENDLY_REMINDER,
+        Action.SEND_PROFESSIONAL_REMINDER,
+        Action.SEND_FIRM_REMINDER,
+    }
+)
+
+
+class ReasonCode(StrEnum):
+    """Machine-readable justification. Closed by design.
+
+    Reason codes drive UI copy and analytics, so free text is rejected. Two of
+    these exist specifically so a recommendation driven by an *absent* fact can
+    say so out loud rather than borrowing a code that asserts something untrue:
+    ``NO_DUE_DATE_ON_RECORD`` and ``NO_PAYMENT_HISTORY``.
+    """
+
+    INVOICE_OVERDUE = "INVOICE_OVERDUE"
+    APPROACHING_DUE_DATE = "APPROACHING_DUE_DATE"
+    FIRST_REMINDER = "FIRST_REMINDER"
+    PREVIOUS_REMINDERS_IGNORED = "PREVIOUS_REMINDERS_IGNORED"
+    WITHIN_NORMAL_PAYMENT_WINDOW = "WITHIN_NORMAL_PAYMENT_WINDOW"
+    CUSTOMER_PAYMENT_PATTERN_EXCEEDED = "CUSTOMER_PAYMENT_PATTERN_EXCEEDED"
+    HIGH_VALUE_RELATIONSHIP = "HIGH_VALUE_RELATIONSHIP"
+    PARTIAL_PAYMENT_RECEIVED = "PARTIAL_PAYMENT_RECEIVED"
+    PROMISE_BROKEN = "PROMISE_BROKEN"
+    ACTIVE_DISPUTE = "ACTIVE_DISPUTE"
+    ACTIVE_PROMISE = "ACTIVE_PROMISE"
+    COLLECTION_PAUSED = "COLLECTION_PAUSED"
+    NO_DUE_DATE_ON_RECORD = "NO_DUE_DATE_ON_RECORD"
+    NO_PAYMENT_HISTORY = "NO_PAYMENT_HISTORY"
+    INVOICE_SETTLED = "INVOICE_SETTLED"
+    BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED"
+    ANALYSIS_UNAVAILABLE = "ANALYSIS_UNAVAILABLE"
+
+
+class Urgency(StrEnum):
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+
+
+class RecommendationSource(StrEnum):
+    """Whether a model was involved.
+
+    Surfaced in the UI: a user approving a message is entitled to know whether
+    anything reasoned about it, or whether the policy alone decided.
+    """
+
+    POLICY_ONLY = "POLICY_ONLY"
+    LLM = "LLM"
+
+
+class RecommendationStatus(StrEnum):
+    PENDING_REVIEW = "PENDING_REVIEW"
+    APPROVED = "APPROVED"
+    SKIPPED = "SKIPPED"
+    DISMISSED = "DISMISSED"
+    SUPERSEDED = "SUPERSEDED"
+    EXPIRED = "EXPIRED"
+
+
+class GuardOutcome(StrEnum):
+    """Where the draft the user is about to read actually came from.
+
+    Shown in the UI. Approving a deterministic template while believing it was
+    tailored to the customer is a small deception, and this is what prevents it.
+    """
+
+    PASSED = "PASSED"
+    REGENERATED = "REGENERATED"
+    TEMPLATE_FALLBACK = "TEMPLATE_FALLBACK"
+    NOT_APPLICABLE = "NOT_APPLICABLE"
+
+
+class CollectionActionStatus(StrEnum):
+    """Phase 4 reaches ``APPROVED`` and stops. Phase 5 owns the rest."""
+
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    SENDING = "SENDING"
+    SENT = "SENT"
+    FAILED = "FAILED"
+    SKIPPED = "SKIPPED"
+    CANCELED = "CANCELED"

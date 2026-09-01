@@ -8,7 +8,8 @@ entire test of whether the provider seam is real: a Xero adapter later implement
 the same protocol with its own mapper, and nothing in ``services/`` changes.
 
 A rule stated in prose decays. This is the enforceable version -- it fails CI if
-anything under ``services/``, ``api/``, ``policy/``, or ``repositories/`` imports
+anything under ``services/``, ``api/``, ``policy/``, ``repositories/``, or
+``workers/`` imports
 a concrete adapter package.
 
 The registry is the one sanctioned exception: something has to know a concrete
@@ -30,16 +31,23 @@ FORBIDDEN_PREFIXES = (
     "chase.providers.accounting.quickbooks",
     "chase.providers.email.gmail",
     "chase.providers.billing.stripe",
+    # Phase 4. Same rule, same reason: the production migration to OpenAI must
+    # be a new branch in the AI registry and a changed setting, not a rewrite of
+    # the policy engine, validator, guard, or recommendation service.
+    "chase.providers.ai.gemini",
 )
 
 #: Packages that constitute "the domain layer" for this rule.
-GUARDED_PACKAGES = ("services", "api", "policy", "repositories")
+GUARDED_PACKAGES = ("services", "api", "policy", "repositories", "workers")
 
 #: Files allowed to name a concrete adapter, each for a stated reason.
 ALLOWED_PATHS = {
     # The registry's whole job is mapping an enum value to an implementation.
     "providers/accounting/registry.py": "the provider registry is the sanctioned seam",
 }
+# `providers/ai/registry.py` needs no entry: `providers/` is not a guarded
+# package, so the AI registry is outside the rule's scope by construction rather
+# than by exemption. An exemption is a hole; not needing one is better.
 
 MARKER = re.compile(r"#\s*lint-provider-imports:\s*allow\s*--\s*(?P<reason>\S.*)")
 
@@ -130,9 +138,9 @@ def main(argv: list[str]) -> int:
         for finding in findings:
             print(f"  {finding}", file=sys.stderr)
         print(
-            "\nDomain code must depend on the AccountingProvider PROTOCOL, never on a\n"
-            "concrete adapter. Resolve one through providers.accounting.registry\n"
-            "instead (ARCHITECTURE 11).",
+            "\nDomain code must depend on the provider PROTOCOL, never on a concrete\n"
+            "adapter. Resolve one through the matching registry instead\n"
+            "(providers.accounting.registry, providers.ai.registry) -- ARCHITECTURE 11.",
             file=sys.stderr,
         )
         return 1
